@@ -1,0 +1,63 @@
+"""Tests for teledram.telegram."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from teledram.telegram import TelegramAPIError, TelegramClient, format_selection_message
+
+
+def test_format_selection_message_escapes_html_preserves_markdown_chars() -> None:
+    msg = format_selection_message(
+        "Maker's Mark 12-Year-Old (55.4%) & <Reserve>!",
+        "Zoë",
+    )
+    assert msg == (
+        "Today's selection was: "
+        "<tg-spoiler>Maker's Mark 12-Year-Old (55.4%) &amp; &lt;Reserve&gt;!, by Zoë</tg-spoiler>!"
+    )
+
+
+def test_send_message_posts_expected_payload() -> None:
+    requests_seen: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/bot999:secret-token/sendMessage"
+        requests_seen.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with TelegramClient("999:secret-token", http_client=http_client) as tg:
+        msg_id = tg.send_message(
+            "-100123",
+            "Today's selection was: <tg-spoiler>Ardbeg 10, by Zoë</tg-spoiler>!",
+            parse_mode="HTML",
+        )
+
+    assert msg_id == 42
+    assert requests_seen == [
+        {
+            "chat_id": "-100123",
+            "text": "Today's selection was: <tg-spoiler>Ardbeg 10, by Zoë</tg-spoiler>!",
+            "parse_mode": "HTML",
+            "link_preview_options": {"is_disabled": True},
+        }
+    ]
+
+
+def test_send_message_redacts_token_on_error() -> None:
+    secret = "123456:VERY_SECRET_BOT_TOKEN"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"Failed connecting to https://api.telegram.org/bot{secret}/sendMessage")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with TelegramClient(secret, http_client=http_client, max_attempts=1) as tg:
+        with pytest.raises(TelegramAPIError) as exc_info:
+            tg.send_message("-100123", "hello")
+
+    assert secret not in str(exc_info.value)
+    assert "<REDACTED>" in str(exc_info.value)

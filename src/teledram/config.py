@@ -1,0 +1,210 @@
+"""Configuration loading, environment switching, and date parsing for TeleDram."""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+LONDON_TZ = ZoneInfo("Europe/London")
+
+EnvMode = Literal["test", "prod"]
+
+DEFAULT_TABS: dict[EnvMode, str] = {
+    "test": "Day Test",
+    "prod": "Day",
+}
+
+DEFAULT_FACT_SEED = "teledram-v1"
+
+_TRUTHY = {"1", "true", "yes", "y", "on"}
+_FALSY = {"", "0", "false", "no", "n", "off"}
+
+_DEC_NAMES = r"(?:dec(?:ember)?)"
+_DAY_ONLY_RE = re.compile(r"^(\d{1,2})$")
+_DM_RE = re.compile(rf"^(\d{{1,2}})\s+{_DEC_NAMES}(?:[,\s]+(\d{{4}}))?$", re.IGNORECASE)
+_MD_RE = re.compile(rf"^{_DEC_NAMES}\s+(\d{{1,2}})(?:[,\s]+(\d{{4}}))?$", re.IGNORECASE)
+_ISO_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+
+
+class ConfigError(ValueError):
+    """Raised when required configuration is missing or invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class Config:
+    env: EnvMode
+    sheet_id: str
+    sheet_tab: str
+    bot_token: str | None
+    channel_id: str | None
+    fact_seed: str = DEFAULT_FACT_SEED
+    test_date: date | None = None
+    dry_run: bool = False
+    all_days: bool = False
+
+
+def parse_bool(raw: str | None, default: bool = False) -> bool:
+    if raw is None:
+        return default
+    normalized = raw.strip().lower()
+    if normalized in _TRUTHY:
+        return True
+    if normalized in _FALSY:
+        return False
+    raise ConfigError(f"Invalid boolean value: {raw!r}")
+
+
+def parse_env_mode(raw: str | None) -> EnvMode:
+    value = (raw or "test").strip().lower()
+    if value == "test":
+        return "test"
+    if value == "prod":
+        return "prod"
+    raise ConfigError(f"TELEDRAM_ENV must be 'test' or 'prod', got {raw!r}")
+
+
+def parse_test_date(raw: str, default_year: int) -> date:
+    """Parse a flexible December test date such as '12 Dec', 'Dec 12', '2026-12-12', or '12'."""
+    text = raw.strip()
+    if not text:
+        raise ConfigError("Test date cannot be empty.")
+
+    year = default_year
+    month = 12
+    day: int
+
+    if match := _DAY_ONLY_RE.match(text):
+        day = int(match.group(1))
+    elif match := _DM_RE.match(text):
+        day = int(match.group(1))
+        if match.group(2):
+            year = int(match.group(2))
+    elif match := _MD_RE.match(text):
+        day = int(match.group(1))
+        if match.group(2):
+            year = int(match.group(2))
+    elif match := _ISO_RE.match(text):
+        year = int(match.group(1))
+        month = int(match.group(2))
+        day = int(match.group(3))
+    else:
+        raise ConfigError(
+            f"Unsupported test date format {raw!r}. "
+            "Use formats like '12 Dec', 'Dec 12', '2026-12-12', or '12'."
+        )
+
+    if month != 12 or not (1 <= day <= 24):
+        raise ConfigError(
+            f"Test date must be between December 1 and December 24, got {raw!r} "
+            f"(parsed as {year:04d}-{month:02d}-{day:02d})."
+        )
+
+    try:
+        return date(year, month, day)
+    except ValueError as exc:
+        raise ConfigError(f"Invalid calendar date {raw!r}: {exc}") from exc
+
+
+def load_config(
+    *,
+    environ: Mapping[str, str] | None = None,
+    env_override: str | None = None,
+    sheet_id_override: str | None = None,
+    sheet_tab_override: str | None = None,
+    channel_id_override: str | None = None,
+    test_date_override: str | None = None,
+    fact_seed_override: str | None = None,
+    dry_run_override: bool | None = None,
+    all_days: bool = False,
+    now: datetime | None = None,
+) -> Config:
+    """Build validated Config from CLI arguments and environment variables."""
+    env_map = os.environ if environ is None else environ
+    london_now = (now or datetime.now(tz=LONDON_TZ)).astimezone(LONDON_TZ)
+
+    env_mode = parse_env_mode(
+        env_override if env_override is not None else env_map.get("TELEDRAM_ENV")
+    )
+
+    sheet_id = (
+        sheet_id_override
+        if sheet_id_override is not None
+        else env_map.get("GOOGLE_SHEET_ID", "")
+    ).strip()
+    if not sheet_id:
+        raise ConfigError(
+            "GOOGLE_SHEET_ID is required (pass --sheet-id or set GOOGLE_SHEET_ID)."
+        )
+
+    raw_tab = (
+        sheet_tab_override
+        if sheet_tab_override is not None
+        else env_map.get("GOOGLE_SHEET_TAB", "")
+    ).strip()
+    sheet_tab = raw_tab or DEFAULT_TABS[env_mode]
+
+    dry_run = (
+        dry_run_override
+        if dry_run_override is not None
+        else parse_bool(env_map.get("TELEDRAM_DRY_RUN"), default=False)
+    )
+    if all_days and not dry_run:
+        raise ConfigError("--all-days can only be used together with --dry-run.")
+
+    raw_test_date = (
+        test_date_override
+        if test_date_override is not None
+        else env_map.get("TELEDRAM_TEST_DATE", "")
+    ).strip()
+    test_date = (
+        parse_test_date(raw_test_date, default_year=london_now.year)
+        if raw_test_date
+        else None
+    )
+
+    bot_token = env_map.get("TELEGRAM_BOT_TOKEN", "").strip() or None
+
+    if channel_id_override is not None and channel_id_override.strip():
+        channel_id: str | None = channel_id_override.strip()
+    elif env_mode == "test":
+        channel_id = (
+            env_map.get("TELEGRAM_TEST_CHANNEL_ID", "").strip()
+            or env_map.get("TELEGRAM_CHANNEL_ID", "").strip()
+            or None
+        )
+    else:
+        channel_id = env_map.get("TELEGRAM_CHANNEL_ID", "").strip() or None
+
+    if not dry_run:
+        if not bot_token:
+            raise ConfigError(
+                "TELEGRAM_BOT_TOKEN is required unless running with --dry-run."
+            )
+        if not channel_id:
+            raise ConfigError(
+                "TELEGRAM_CHANNEL_ID (or TELEGRAM_TEST_CHANNEL_ID in test mode) "
+                "is required unless running with --dry-run."
+            )
+
+    fact_seed = (
+        fact_seed_override
+        if fact_seed_override is not None
+        else env_map.get("FACT_SEED", DEFAULT_FACT_SEED)
+    ).strip() or DEFAULT_FACT_SEED
+
+    return Config(
+        env=env_mode,
+        sheet_id=sheet_id,
+        sheet_tab=sheet_tab,
+        bot_token=bot_token,
+        channel_id=channel_id,
+        fact_seed=fact_seed,
+        test_date=test_date,
+        dry_run=dry_run,
+        all_days=all_days,
+    )

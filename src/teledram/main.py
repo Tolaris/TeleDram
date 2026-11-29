@@ -1,0 +1,248 @@
+"""CLI and Cloud Run Job entrypoint for TeleDram."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Callable, Sequence
+from datetime import date, datetime
+
+from teledram.config import LONDON_TZ, Config, ConfigError, load_config
+from teledram.facts import select_fact
+from teledram.sheets import DayEntry, SheetError, fetch_sheet_entries, get_entry_for_day
+from teledram.telegram import TelegramAPIError, TelegramClient, format_selection_message
+
+
+def log_event(severity: str, message: str, **fields: object) -> None:
+    """Emit structured JSON logs compatible with Google Cloud Logging."""
+    record: dict[str, object] = {
+        "severity": severity,
+        "message": message,
+        **fields,
+    }
+    print(json.dumps(record, ensure_ascii=False), flush=True)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="teledram",
+        description="Post daily December whisky selections and non-repeating facts to Telegram.",
+    )
+    parser.add_argument(
+        "--env",
+        choices=["test", "prod"],
+        default=None,
+        help="Environment mode ('test' reads 'Day Test', 'prod' reads 'Day').",
+    )
+    parser.add_argument(
+        "--sheet-id",
+        default=None,
+        help="Google Spreadsheet ID (overrides GOOGLE_SHEET_ID env var).",
+    )
+    parser.add_argument(
+        "--sheet-tab",
+        default=None,
+        help="Explicit Google Sheet tab name override.",
+    )
+    parser.add_argument(
+        "--channel-id",
+        default=None,
+        help="Telegram channel ID override (@username or -100...).",
+    )
+    parser.add_argument(
+        "--test-date",
+        default=None,
+        help="Simulate a specific December day right now (e.g. '12 Dec', '2026-12-12', or '12').",
+    )
+    parser.add_argument(
+        "--fact-seed",
+        default=None,
+        help="Deterministic shuffle seed for whisky facts.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=None,
+        help="Read the sheet and log formatted messages without calling Telegram.",
+    )
+    parser.add_argument(
+        "--all-days",
+        action="store_true",
+        default=False,
+        help="Preview all 24 December days (requires --dry-run).",
+    )
+    return parser
+
+
+def _resolve_target_date(config: Config, now: datetime) -> tuple[date | None, bool]:
+    """Return (target_date, is_test_mode). Returns (None, False) if outside Dec 1-24."""
+    if config.test_date is not None:
+        return config.test_date, True
+
+    london_today = now.astimezone(LONDON_TZ).date()
+    if london_today.month == 12 and 1 <= london_today.day <= 24:
+        return london_today, False
+    return None, False
+
+
+def run(
+    config: Config,
+    *,
+    now: datetime | None = None,
+    sheet_fetcher: Callable[[str, str], dict[int, DayEntry]] | None = None,
+    telegram_client_factory: Callable[[str], TelegramClient] | None = None,
+) -> int:
+    """Execute one TeleDram run and return process exit code."""
+    london_now = (now or datetime.now(tz=LONDON_TZ)).astimezone(LONDON_TZ)
+    fetch_fn = sheet_fetcher or (lambda sid, tab: fetch_sheet_entries(sid, tab))
+
+    if config.all_days:
+        entries = fetch_fn(config.sheet_id, config.sheet_tab)
+        preview_year = config.test_date.year if config.test_date else london_now.year
+        for day in range(1, 25):
+            entry = entries.get(day)
+            fact = select_fact(year=preview_year, day=day, seed=config.fact_seed)
+            if entry is None:
+                log_event(
+                    "WARNING",
+                    "Missing row in sheet for preview day",
+                    env=config.env,
+                    tab=config.sheet_tab,
+                    date=f"{preview_year:04d}-12-{day:02d}",
+                    fact_index=fact.index,
+                    fact=fact.text,
+                )
+                continue
+            if not entry.show:
+                log_event(
+                    "INFO",
+                    "Preview day skipped (Show? disabled)",
+                    env=config.env,
+                    tab=config.sheet_tab,
+                    date=f"{preview_year:04d}-12-{day:02d}",
+                    skipped=True,
+                    reason="show_flag_disabled",
+                    fact_index=fact.index,
+                )
+                continue
+            reveal_msg = format_selection_message(entry.selection, entry.person)
+            log_event(
+                "INFO",
+                "Dry-run preview",
+                env=config.env,
+                tab=config.sheet_tab,
+                date=f"{preview_year:04d}-12-{day:02d}",
+                message_1_html=reveal_msg,
+                message_2_fact=fact.text,
+                fact_index=fact.index,
+            )
+        return 0
+
+    target_date, is_test_mode = _resolve_target_date(config, london_now)
+    if target_date is None:
+        log_event(
+            "INFO",
+            "Skipping execution: current Europe/London date is outside December 1-24.",
+            env=config.env,
+            tab=config.sheet_tab,
+            london_date=london_now.date().isoformat(),
+            skipped=True,
+            reason="outside_advent_window",
+        )
+        return 0
+
+    entries = fetch_fn(config.sheet_id, config.sheet_tab)
+    entry = get_entry_for_day(entries, target_date.day)
+
+    if not entry.show:
+        log_event(
+            "INFO",
+            "Skipping execution: Show? posting gate is not enabled for this day.",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            skipped=True,
+            reason="show_flag_disabled",
+        )
+        return 0
+
+    reveal_html = format_selection_message(entry.selection, entry.person)
+    fact = select_fact(year=target_date.year, day=target_date.day, seed=config.fact_seed)
+
+    if config.dry_run:
+        log_event(
+            "INFO",
+            "Dry run complete (no messages sent to Telegram).",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            dry_run=True,
+            channel_id=config.channel_id,
+            message_1_html=reveal_html,
+            message_2_fact=fact.text,
+            fact_index=fact.index,
+        )
+        return 0
+
+    assert config.bot_token is not None
+    assert config.channel_id is not None
+
+    client_factory = telegram_client_factory or (lambda token: TelegramClient(token))
+    with client_factory(config.bot_token) as telegram:
+        msg1_id = telegram.send_message(
+            config.channel_id,
+            reveal_html,
+            parse_mode="HTML",
+        )
+        log_event(
+            "INFO",
+            "Posted whisky selection message.",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            channel_id=config.channel_id,
+            message_1_id=msg1_id,
+        )
+
+        msg2_id = telegram.send_message(config.channel_id, fact.text)
+        log_event(
+            "INFO",
+            "Posted whisky fact message.",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            channel_id=config.channel_id,
+            message_1_id=msg1_id,
+            message_2_id=msg2_id,
+            fact_index=fact.index,
+        )
+
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        config = load_config(
+            env_override=args.env,
+            sheet_id_override=args.sheet_id,
+            sheet_tab_override=args.sheet_tab,
+            channel_id_override=args.channel_id,
+            test_date_override=args.test_date,
+            fact_seed_override=args.fact_seed,
+            dry_run_override=True if args.dry_run else None,
+            all_days=args.all_days,
+        )
+        return run(config)
+    except (ConfigError, SheetError, TelegramAPIError, ValueError) as exc:
+        log_event("ERROR", str(exc), error_type=type(exc).__name__)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

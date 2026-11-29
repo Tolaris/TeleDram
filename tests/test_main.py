@@ -1,0 +1,177 @@
+"""End-to-end orchestration tests for teledram.main."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime
+
+import httpx
+import pytest
+
+from teledram.config import LONDON_TZ, Config
+from teledram.facts import select_fact
+from teledram.main import run
+from teledram.sheets import DayEntry
+from teledram.telegram import TelegramClient
+
+
+def _make_mock_telegram(sent: list[dict[str, object]]) -> TelegramClient:
+    counter = {"id": 100}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counter["id"] += 1
+        sent.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": counter["id"]}})
+
+    return TelegramClient(
+        "123:token",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+
+def test_run_posts_selection_and_fact_on_december_day() -> None:
+    sent: list[dict[str, object]] = []
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 1, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: _make_mock_telegram(sent),
+    )
+
+    assert exit_code == 0
+    assert len(sent) == 2
+    assert sent[0]["chat_id"] == "-100prod"
+    assert sent[0]["parse_mode"] == "HTML"
+    assert (
+        sent[0]["text"]
+        == "Today's selection was: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>!"
+    )
+    assert "parse_mode" not in sent[1]
+    assert sent[1]["text"] == select_fact(2026, 1).text
+
+
+def test_run_skips_when_show_gate_is_false() -> None:
+    sent: list[dict[str, object]] = []
+    config = Config(
+        env="test",
+        sheet_id="sheet-id",
+        sheet_tab="Day Test",
+        bot_token="123:token",
+        channel_id="-100test",
+    )
+    entries = {
+        2: DayEntry(day=2, show=False, selection="Hidden Dram", person="Mango"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 2, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: _make_mock_telegram(sent),
+    )
+
+    assert exit_code == 0
+    assert sent == []
+
+
+def test_run_skips_outside_december_without_test_date() -> None:
+    sheet_called = False
+    sent: list[dict[str, object]] = []
+
+    def fake_fetch(sid: str, tab: str) -> dict[int, DayEntry]:
+        nonlocal sheet_called
+        sheet_called = True
+        return {}
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+    )
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 11, 29, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=fake_fetch,
+        telegram_client_factory=lambda _: _make_mock_telegram(sent),
+    )
+
+    assert exit_code == 0
+    assert sheet_called is False
+    assert sent == []
+
+
+def test_run_test_mode_posts_simulated_dec_12_on_nov_29() -> None:
+    sent: list[dict[str, object]] = []
+    fetched_tabs: list[str] = []
+
+    def fake_fetch(sid: str, tab: str) -> dict[int, DayEntry]:
+        fetched_tabs.append(tab)
+        return {
+            12: DayEntry(day=12, show=True, selection="Test Whiskey Day 12", person="Mango"),
+        }
+
+    config = Config(
+        env="test",
+        sheet_id="sheet-id",
+        sheet_tab="Day Test",
+        bot_token="123:token",
+        channel_id="-100channel",
+        test_date=date(2026, 12, 12),
+    )
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 11, 29, 15, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=fake_fetch,
+        telegram_client_factory=lambda _: _make_mock_telegram(sent),
+    )
+
+    assert exit_code == 0
+    assert fetched_tabs == ["Day Test"]
+    assert len(sent) == 2
+    assert (
+        sent[0]["text"]
+        == "Today's selection was: <tg-spoiler>Test Whiskey Day 12, by Mango</tg-spoiler>!"
+    )
+    assert sent[1]["text"] == select_fact(2026, 12).text
+
+
+def test_run_dry_run_does_not_call_telegram(capsys: pytest.CaptureFixture[str]) -> None:
+    config = Config(
+        env="test",
+        sheet_id="sheet-id",
+        sheet_tab="Day Test",
+        bot_token=None,
+        channel_id=None,
+        test_date=date(2026, 12, 1),
+        dry_run=True,
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Test Whiskey Day 1", person="Zoë"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 11, 29, 15, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+    )
+
+    assert exit_code == 0
+    logged = json.loads(capsys.readouterr().out.strip())
+    assert logged["dry_run"] is True
+    assert logged["test_mode"] is True
+    assert "<tg-spoiler>Test Whiskey Day 1, by Zoë</tg-spoiler>" in logged["message_1_html"]
