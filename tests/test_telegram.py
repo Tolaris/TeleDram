@@ -52,7 +52,27 @@ def test_send_message_redacts_token_on_error() -> None:
     secret = "123456:VERY_SECRET_BOT_TOKEN"
 
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError(f"Failed connecting to https://api.telegram.org/bot{secret}/sendMessage")
+        raise httpx.ConnectError(
+            f"Failed connecting to https://api.telegram.org/bot{secret}/sendMessage "
+            f"(encoded: 123456%3AVERY_SECRET_BOT_TOKEN)"
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with TelegramClient(secret, http_client=http_client, max_attempts=1) as tg:
+        with pytest.raises(TelegramAPIError) as exc_info:
+            tg.send_message("-100123", "hello")
+
+    assert secret not in str(exc_info.value)
+    assert "123456%3AVERY_SECRET_BOT_TOKEN" not in str(exc_info.value)
+    assert "<REDACTED>" in str(exc_info.value)
+    assert exc_info.value.__cause__ is None
+
+
+def test_send_message_redacts_token_on_non_transport_http_error() -> None:
+    secret = "123456:ANOTHER_SECRET_TOKEN"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.TooManyRedirects(f"Redirect loop on https://api.telegram.org/bot{secret}/sendMessage")
 
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
     with TelegramClient(secret, http_client=http_client, max_attempts=1) as tg:
@@ -61,6 +81,14 @@ def test_send_message_redacts_token_on_error() -> None:
 
     assert secret not in str(exc_info.value)
     assert "<REDACTED>" in str(exc_info.value)
+    assert exc_info.value.__cause__ is None
+
+
+def test_telegram_client_repr_hides_token() -> None:
+    secret = "123456:SECRET_REPR_TOKEN"
+    http_client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200)))
+    with TelegramClient(secret, http_client=http_client) as tg:
+        assert secret not in repr(tg)
 
 
 def test_send_message_includes_thread_id_when_set() -> None:

@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import google.auth
 import httpx
+from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request
 
 SHEETS_READONLY_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
@@ -22,6 +23,7 @@ _DAY_DEC_RE = re.compile(
     re.IGNORECASE,
 )
 _DAY_ISO_RE = re.compile(r"^\d{4}-12-(\d{1,2})$")
+_SHEET_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class SheetError(RuntimeError):
@@ -150,9 +152,18 @@ def get_entry_for_day(entries: dict[int, DayEntry], day: int) -> DayEntry:
     return entry
 
 
+def _redact_token(text: str, token: str) -> str:
+    if not token:
+        return text
+    return text.replace(token, "<REDACTED>")
+
+
 def _get_access_token() -> str:
-    credentials, _ = google.auth.default(scopes=[SHEETS_READONLY_SCOPE])
-    credentials.refresh(Request())
+    try:
+        credentials, _ = google.auth.default(scopes=[SHEETS_READONLY_SCOPE])
+        credentials.refresh(Request())
+    except GoogleAuthError as exc:
+        raise SheetError(f"Google authentication failed: {exc}") from None
     if not credentials.token:
         raise SheetError("Google ADC did not return an OAuth2 access token.")
     return str(credentials.token)
@@ -167,6 +178,12 @@ def fetch_sheet_entries(
     max_attempts: int = 3,
 ) -> dict[int, DayEntry]:
     """Fetch and parse rows from `tab_name` in the given Google Spreadsheet."""
+    if not _SHEET_ID_RE.fullmatch(sheet_id):
+        raise SheetError(
+            f"Invalid Google Spreadsheet ID {sheet_id!r}: must contain only "
+            "letters, digits, '-' and '_'."
+        )
+
     token = access_token or _get_access_token()
     escaped_tab = tab_name.replace("'", "''")
     range_spec = quote(f"'{escaped_tab}'!A:Z", safe="")
@@ -187,8 +204,13 @@ def fetch_sheet_entries(
                     time.sleep(0.5 * attempt)
                     continue
                 raise SheetError(
-                    f"Network error calling Google Sheets API after {max_attempts} attempts: {exc}"
-                ) from exc
+                    f"Network error calling Google Sheets API after {max_attempts} attempts: "
+                    f"{_redact_token(str(exc), token)}"
+                ) from None
+            except httpx.HTTPError as exc:
+                raise SheetError(
+                    f"HTTP error calling Google Sheets API: {_redact_token(str(exc), token)}"
+                ) from None
 
             if response.status_code in {429, 500, 502, 503, 504} and attempt < max_attempts:
                 time.sleep(0.5 * attempt)
@@ -207,14 +229,15 @@ def fetch_sheet_entries(
                 )
             if response.status_code >= 400:
                 raise SheetError(
-                    f"Google Sheets API error (HTTP {response.status_code}): {response.text}"
+                    f"Google Sheets API error (HTTP {response.status_code}): "
+                    f"{_redact_token(response.text, token)}"
                 )
 
             payload = response.json()
             rows = payload.get("values", [])
             return parse_sheet_rows(rows)
 
-        raise SheetError(f"Failed to fetch Google Sheet: {last_exc}")
+        raise SheetError(f"Failed to fetch Google Sheet: {_redact_token(str(last_exc), token)}")
     finally:
         if owns_client:
             client.close()

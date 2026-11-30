@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
+from urllib.parse import quote
 
 from teledram.config import LONDON_TZ, Config, ConfigError, load_config
 from teledram.facts import select_fact
@@ -238,8 +240,21 @@ def run(
     return 0
 
 
+def _redact_secrets(text: str, secrets: Sequence[str | None]) -> str:
+    redacted = text
+    for secret in secrets:
+        if not secret:
+            continue
+        redacted = redacted.replace(secret, "<REDACTED>")
+        encoded = quote(secret, safe="")
+        if encoded != secret:
+            redacted = redacted.replace(encoded, "<REDACTED>")
+    return redacted
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    config: Config | None = None
     try:
         config = load_config(
             env_override=args.env,
@@ -254,7 +269,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return run(config)
     except (ConfigError, SheetError, TelegramAPIError, ValueError) as exc:
-        log_event("ERROR", str(exc), error_type=type(exc).__name__)
+        secrets = (
+            config.bot_token if config is not None else None,
+            os.environ.get("TELEGRAM_BOT_TOKEN"),
+        )
+        log_event("ERROR", _redact_secrets(str(exc), secrets), error_type=type(exc).__name__)
+        return 1
+    except Exception as exc:
+        secrets = (
+            config.bot_token if config is not None else None,
+            os.environ.get("TELEGRAM_BOT_TOKEN"),
+        )
+        log_event(
+            "ERROR",
+            f"Unexpected error: {_redact_secrets(str(exc), secrets)}",
+            error_type=type(exc).__name__,
+        )
         return 1
 
 
