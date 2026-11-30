@@ -5,7 +5,7 @@ Deterministic December whisky advent bot for Telegram, deployed on **Google Clou
 Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleDram:
 
 1. Reads the day's whisky selection and selector from a Google Sheet (respecting the `Show?` posting gate).
-2. Posts the reveal message to a Telegram channel with spoiler tags:
+2. Posts the reveal message to a Telegram channel or supergroup (optionally a specific **Topic**) with spoiler tags:
    > Today's selection was: ||$SELECTION, by $PERSON||!
 3. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required).
 
@@ -26,40 +26,50 @@ Both the **`Day Test`** (test) and **`Day`** (prod) tabs use header-matched colu
 
 ---
 
-## 1. Set Up the Telegram Bot & Channel
+## 1. Set Up the Telegram Bot & Chat
 
 1. Message **[@BotFather](https://t.me/BotFather)** on Telegram and send `/newbot`.
 2. Name: `TeleDram`, username: e.g. `TeleDramWhiskyBot`. Copy the HTTP API token.
-3. Open your Telegram channel → **Administrators** → **Add Administrator** → select your bot.
-4. Grant **only** the **Post Messages** permission.
-5. Get your channel or supergroup ID (`TELEGRAM_CHANNEL_ID`):
+3. Add the bot to your target chat:
+   - **Broadcast channel:** Open the channel → **Administrators** → **Add Administrator** → select your bot and grant **only** the **Post Messages** permission.
+   - **Group / supergroup (including Topics):** Add the bot as a regular member (admin permissions are not needed unless posting is restricted).
+4. Get your chat ID (`TELEGRAM_CHANNEL_ID`) and, if using **Topics**, your topic ID (`TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID`):
    - **Public channel:** `@your_channel_username`
-   - **Private channel or supergroup:** post a temporary message (or `/ping@YourBotUsername` in a group/topic), run:
+   - **Private channel or supergroup:** post a temporary message in the channel — or `/ping@YourBotUsername` inside the group or specific topic (required when Group Privacy Mode is on) — then run:
      ```bash
      curl -s "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates" \
-       | jq '.result[] | (.channel_post // .message) | {chat_id: .chat.id, thread_id: .message_thread_id, title: .chat.title}'
+       | jq '.result[] | (.channel_post // .message) | select(. != null) | {chat_id: .chat.id, thread_id: .message_thread_id, topic: .reply_to_message.forum_topic_created.name, title: .chat.title}'
      ```
-     and copy the numeric `chat_id` (starts with `-100...`). If your supergroup has **Topics** enabled, also copy `thread_id` (`message_thread_id`) for `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID`.
+     Copy the numeric `chat_id` (starts with `-100...`). If your supergroup has **Topics** enabled, also copy `thread_id` (`message_thread_id`) for `TELEGRAM_THREAD_ID` (prod topic) and/or `TELEGRAM_TEST_THREAD_ID` (test topic).
 
 ---
 
 ## 2. Deploy to GCP Cloud Run Jobs
 
+You can pass variables inline or load them from a local `.env` file (copied from `.env.example`, ignored by `.gitignore` and `.dockerignore`):
+
 ```bash
 chmod +x deploy/setup-gcp.sh
 
+# Option A: pass inline
 PROJECT_ID="your-gcp-project-id" \
 GOOGLE_SHEET_ID="your-google-sheet-id" \
 TELEGRAM_CHANNEL_ID="-1001234567890" \
 TELEGRAM_BOT_TOKEN="123456789:your-bot-token" \
 ./deploy/setup-gcp.sh
+
+# Option B: load and export from a local .env file
+set -a && source .env && set +a
+./deploy/setup-gcp.sh
 ```
 
-*(Optionally pass `TELEGRAM_TEST_CHANNEL_ID="-100..."` for a separate test chat, and/or `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID` when posting to specific Topics inside a supergroup.)*
+`deploy/setup-gcp.sh` deploys in `TELEDRAM_ENV=test` by default (on the first deploy, accept the prompt to create the `cloud-run-source-deploy` Artifact Registry repo).
+
+*(Optionally set `TELEGRAM_TEST_CHANNEL_ID` for a separate test chat, and/or `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID` when posting to specific Topics inside a supergroup. In `test` mode, `TELEGRAM_TEST_THREAD_ID` is used if set; otherwise it falls back to `TELEGRAM_THREAD_ID` when sharing the same chat.)*
 
 ### Grant Google Sheet Access (Zero Key Files)
 
-In your Google Sheet, click **Share** and grant **Viewer** (read-only) access to the runtime Service Account printed by `setup-gcp.sh`:
+In your Google Sheet, click **Share** and grant **Viewer** (read-only) access to the runtime Service Account printed by `setup-gcp.sh` (uncheck **Notify people**):
 
 ```text
 teledram-runner@<PROJECT_ID>.iam.gserviceaccount.com
@@ -67,7 +77,7 @@ teledram-runner@<PROJECT_ID>.iam.gserviceaccount.com
 
 ---
 
-## 3. Test Mode & Switching Between Test and Prod
+## 3. Test Mode, Dry Runs & Switching Between Test and Prod
 
 ### Run a live on-demand test for any day (e.g., 12 Dec)
 
@@ -80,19 +90,38 @@ gcloud run jobs execute teledram \
   --wait
 ```
 
-You can also trigger this in the GCP Console under **Cloud Run → Jobs → `teledram` → Execute with overrides → Environment variables** (`TELEDRAM_ENV=test`, `TELEDRAM_TEST_DATE=12 Dec`).
+You can also run a single-day **dry run** (reads the sheet and logs formatted output without sending anything to Telegram):
+
+```bash
+gcloud run jobs execute teledram \
+  --region europe-west2 \
+  --update-env-vars "TELEDRAM_ENV=prod,TELEDRAM_DRY_RUN=true,TELEDRAM_TEST_DATE=1 Dec" \
+  --wait
+```
+
+To inspect structured JSON logs from recent Cloud Run executions:
+
+```bash
+gcloud logging read \
+  'resource.type="cloud_run_job" AND resource.labels.job_name="teledram"' \
+  --limit=10 --format="value(jsonPayload)"
+```
+
+You can also trigger ad-hoc runs in the GCP Console under **Cloud Run → Jobs → `teledram` → Execute with overrides → Environment variables** (`TELEDRAM_ENV=test`, `TELEDRAM_TEST_DATE=12 Dec`).
 
 Supported `TELEDRAM_TEST_DATE` formats: `12 Dec`, `Dec 12`, `2026-12-12`, or `12`.
 
 ### Switch between Test (`"Day Test"`) and Prod (`"Day"`)
 
+Switching `TELEDRAM_ENV` updates both the Google Sheet tab (`Day Test` ↔ `Day`) and the target test/prod chat & topic without rebuilding the container:
+
 ```bash
-# Promote to production ("Day" tab) — instant config update, no rebuild needed
+# Promote to production ("Day" tab + TELEGRAM_CHANNEL_ID / TELEGRAM_THREAD_ID)
 gcloud run jobs update teledram \
   --region europe-west2 \
   --update-env-vars "TELEDRAM_ENV=prod"
 
-# Switch back to test ("Day Test" tab)
+# Switch back to test ("Day Test" tab + TELEGRAM_TEST_CHANNEL_ID / TELEGRAM_TEST_THREAD_ID)
 gcloud run jobs update teledram \
   --region europe-west2 \
   --update-env-vars "TELEDRAM_ENV=test"
