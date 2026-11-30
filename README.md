@@ -134,16 +134,24 @@ gcloud run jobs update teledram \
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev]"   # installs the `teledram` CLI into .venv/bin/
 
 # Run unit tests & linter
 pytest
 ruff check src tests
 
-# Local dry-run against your Google Sheet (requires gcloud ADC login with Sheets scope)
-gcloud auth application-default login \
-  --scopes="https://www.googleapis.com/auth/spreadsheets.readonly,https://www.googleapis.com/auth/cloud-platform"
+# Local dry-run against your Google Sheet via teledram-runner service account impersonation
+# (zero key files, avoids blocked default-client Sheets OAuth scopes, matches Cloud Run identity)
+gcloud services enable iamcredentials.googleapis.com
+gcloud iam service-accounts add-iam-policy-binding \
+  "teledram-runner@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com" \
+  --member="user:$(gcloud config get-value account)" \
+  --role="roles/iam.serviceAccountTokenCreator"
 
+gcloud auth application-default login \
+  --impersonate-service-account="teledram-runner@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com"
+
+# (Wait ~60s on first IAM grant for propagation)
 teledram --env test --sheet-id "<YOUR_GOOGLE_SHEET_ID>" --test-date "12 Dec" --dry-run
 teledram --env test --sheet-id "<YOUR_GOOGLE_SHEET_ID>" --all-days --dry-run
 ```
