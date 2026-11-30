@@ -188,3 +188,44 @@ def test_load_config_rejects_invalid_sheet_id(bad_sheet_id: str) -> None:
                 "TELEGRAM_CHANNEL_ID": "-100group",
             }
         )
+
+
+def test_load_config_log_channel_and_thread_prod_vs_test() -> None:
+    base_env = {
+        "GOOGLE_SHEET_ID": "sheet-abc",
+        "TELEGRAM_BOT_TOKEN": "123:secret",
+        "TELEGRAM_CHANNEL_ID": "-100group",
+        "TELEGRAM_THREAD_ID": "100",
+        "TELEGRAM_TEST_THREAD_ID": "200",
+        "TELEGRAM_LOG_THREAD_ID": "300",
+    }
+
+    # Prod posts compact log to same supergroup on TELEGRAM_LOG_THREAD_ID
+    cfg_prod = load_config(environ={**base_env, "TELEDRAM_ENV": "prod"})
+    assert cfg_prod.log_channel_id == "-100group"
+    assert cfg_prod.log_thread_id == 300
+
+    # Test does NOT write to the prod log topic by default
+    cfg_test = load_config(environ={**base_env, "TELEDRAM_ENV": "test"})
+    assert cfg_test.log_channel_id is None
+    assert cfg_test.log_thread_id is None
+
+    # Explicit test log thread override works in test mode
+    cfg_test_log = load_config(
+        environ={**base_env, "TELEDRAM_ENV": "test", "TELEGRAM_TEST_LOG_THREAD_ID": "200"}
+    )
+    assert cfg_test_log.log_channel_id == "-100group"
+    assert cfg_test_log.log_thread_id == 200
+
+    # Explicit separate prod log channel works without a thread ID
+    cfg_separate_log = load_config(
+        environ={
+            "GOOGLE_SHEET_ID": "sheet-abc",
+            "TELEGRAM_BOT_TOKEN": "123:secret",
+            "TELEGRAM_CHANNEL_ID": "-100group",
+            "TELEGRAM_LOG_CHANNEL_ID": "-100logchan",
+            "TELEDRAM_ENV": "prod",
+        }
+    )
+    assert cfg_separate_log.log_channel_id == "-100logchan"
+    assert cfg_separate_log.log_thread_id is None

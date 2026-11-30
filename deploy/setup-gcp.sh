@@ -13,6 +13,10 @@
 #   TELEGRAM_TEST_CHANNEL_ID  Optional separate channel/group used when TELEDRAM_ENV=test
 #   TELEGRAM_THREAD_ID        Optional Telegram forum topic ID (message_thread_id) for prod
 #   TELEGRAM_TEST_THREAD_ID   Optional Telegram forum topic ID used when TELEDRAM_ENV=test
+#   TELEGRAM_LOG_CHANNEL_ID   Optional separate channel/group ID for compact prod daily log
+#   TELEGRAM_LOG_THREAD_ID    Optional forum topic ID for compact prod daily log
+#   TELEGRAM_TEST_LOG_CHANNEL_ID  Optional separate chat ID for compact test daily log
+#   TELEGRAM_TEST_LOG_THREAD_ID   Optional forum topic ID for compact test daily log
 #   TELEDRAM_ENV              Initial mode: "test" (default, reads "Day Test") or "prod" ("Day")
 #   FACT_SEED                 Deterministic shuffle seed (default: "teledram-v1")
 #   REGION                    GCP region (default: "europe-west2")
@@ -116,6 +120,18 @@ chmod 600 "${ENV_VARS_FILE}"
   fi
   if [[ -n "${TELEGRAM_TEST_THREAD_ID:-}" ]]; then
     printf 'TELEGRAM_TEST_THREAD_ID: %s\n' "$(yaml_quote "${TELEGRAM_TEST_THREAD_ID}")"
+  fi
+  if [[ -n "${TELEGRAM_LOG_CHANNEL_ID:-}" ]]; then
+    printf 'TELEGRAM_LOG_CHANNEL_ID: %s\n' "$(yaml_quote "${TELEGRAM_LOG_CHANNEL_ID}")"
+  fi
+  if [[ -n "${TELEGRAM_LOG_THREAD_ID:-}" ]]; then
+    printf 'TELEGRAM_LOG_THREAD_ID: %s\n' "$(yaml_quote "${TELEGRAM_LOG_THREAD_ID}")"
+  fi
+  if [[ -n "${TELEGRAM_TEST_LOG_CHANNEL_ID:-}" ]]; then
+    printf 'TELEGRAM_TEST_LOG_CHANNEL_ID: %s\n' "$(yaml_quote "${TELEGRAM_TEST_LOG_CHANNEL_ID}")"
+  fi
+  if [[ -n "${TELEGRAM_TEST_LOG_THREAD_ID:-}" ]]; then
+    printf 'TELEGRAM_TEST_LOG_THREAD_ID: %s\n' "$(yaml_quote "${TELEGRAM_TEST_LOG_THREAD_ID}")"
   fi
 } > "${ENV_VARS_FILE}"
 

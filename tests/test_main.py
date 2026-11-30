@@ -206,3 +206,73 @@ def test_main_redacts_bot_token_on_unexpected_exception(
     assert logged["severity"] == "ERROR"
     assert logged["error_type"] == "RuntimeError"
     assert "<REDACTED>" in logged["message"]
+
+
+def test_run_posts_compact_log_message_when_configured() -> None:
+    sent: list[dict[str, object]] = []
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 1, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: _make_mock_telegram(sent),
+    )
+
+    assert exit_code == 0
+    assert len(sent) == 3
+    assert sent[0]["chat_id"] == "-100prod"
+    assert sent[0]["message_thread_id"] == 100
+    assert sent[1]["chat_id"] == "-100prod"
+    assert sent[1]["message_thread_id"] == 100
+    assert sent[2] == {
+        "chat_id": "-100prod",
+        "text": "Day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>",
+        "parse_mode": "HTML",
+        "message_thread_id": 300,
+        "link_preview_options": {"is_disabled": True},
+    }
+
+
+def test_run_dry_run_includes_log_preview_when_configured(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token=None,
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+        test_date=date(2026, 12, 1),
+        dry_run=True,
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 11, 30, 15, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+    )
+
+    assert exit_code == 0
+    logged = json.loads(capsys.readouterr().out.strip())
+    assert logged["log_channel_id"] == "-100prod"
+    assert logged["log_thread_id"] == 300
+    assert logged["log_message_html"] == "Day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>"

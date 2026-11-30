@@ -7,7 +7,12 @@ import json
 import httpx
 import pytest
 
-from teledram.telegram import TelegramAPIError, TelegramClient, format_selection_message
+from teledram.telegram import (
+    TelegramAPIError,
+    TelegramClient,
+    format_log_message,
+    format_selection_message,
+)
 
 
 def test_format_selection_message_escapes_html_preserves_markdown_chars() -> None:
@@ -18,6 +23,18 @@ def test_format_selection_message_escapes_html_preserves_markdown_chars() -> Non
     assert msg == (
         "Today's selection was: "
         "<tg-spoiler>Maker's Mark 12-Year-Old (55.4%) &amp; &lt;Reserve&gt;!, by Zoë</tg-spoiler>!"
+    )
+
+
+def test_format_log_message_uses_day_prefix_and_escapes_html() -> None:
+    msg = format_log_message(
+        1,
+        "Maker's Mark 12-Year-Old (55.4%) & <Reserve>",
+        "Zoë",
+    )
+    assert msg == (
+        "Day 1: "
+        "<tg-spoiler>Maker's Mark 12-Year-Old (55.4%) &amp; &lt;Reserve&gt;, by Zoë</tg-spoiler>"
     )
 
 

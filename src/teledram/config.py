@@ -44,6 +44,8 @@ class Config:
     bot_token: str | None = field(repr=False)
     channel_id: str | None
     thread_id: int | None = None
+    log_channel_id: str | None = None
+    log_thread_id: int | None = None
     fact_seed: str = DEFAULT_FACT_SEED
     test_date: date | None = None
     dry_run: bool = False
@@ -135,6 +137,8 @@ def load_config(
     sheet_tab_override: str | None = None,
     channel_id_override: str | None = None,
     thread_id_override: str | None = None,
+    log_channel_id_override: str | None = None,
+    log_thread_id_override: str | None = None,
     test_date_override: str | None = None,
     fact_seed_override: str | None = None,
     dry_run_override: bool | None = None,
@@ -216,6 +220,31 @@ def load_config(
     else:
         thread_id = parse_thread_id(env_map.get("TELEGRAM_THREAD_ID"))
 
+    raw_log_channel_override = (log_channel_id_override or "").strip()
+    raw_log_thread_override = (log_thread_id_override or "").strip()
+
+    if raw_log_channel_override or raw_log_thread_override:
+        log_channel_id: str | None = raw_log_channel_override or channel_id
+        log_thread_id = parse_thread_id(raw_log_thread_override)
+    elif env_mode == "prod":
+        raw_log_channel = env_map.get("TELEGRAM_LOG_CHANNEL_ID", "").strip()
+        raw_log_thread = env_map.get("TELEGRAM_LOG_THREAD_ID", "").strip()
+        if raw_log_channel or raw_log_thread:
+            log_channel_id = raw_log_channel or channel_id
+            log_thread_id = parse_thread_id(raw_log_thread)
+        else:
+            log_channel_id = None
+            log_thread_id = None
+    else:
+        raw_test_log_channel = env_map.get("TELEGRAM_TEST_LOG_CHANNEL_ID", "").strip()
+        raw_test_log_thread = env_map.get("TELEGRAM_TEST_LOG_THREAD_ID", "").strip()
+        if raw_test_log_channel or raw_test_log_thread:
+            log_channel_id = raw_test_log_channel or channel_id
+            log_thread_id = parse_thread_id(raw_test_log_thread)
+        else:
+            log_channel_id = None
+            log_thread_id = None
+
     if not dry_run:
         if not bot_token:
             raise ConfigError(
@@ -240,6 +269,8 @@ def load_config(
         bot_token=bot_token,
         channel_id=channel_id,
         thread_id=thread_id,
+        log_channel_id=log_channel_id,
+        log_thread_id=log_thread_id,
         fact_seed=fact_seed,
         test_date=test_date,
         dry_run=dry_run,

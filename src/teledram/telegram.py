@@ -27,6 +27,13 @@ def format_selection_message(selection: str, person: str) -> str:
     return f"Today's selection was: <tg-spoiler>{clean_selection}, by {clean_person}</tg-spoiler>!"
 
 
+def format_log_message(day: int, selection: str, person: str) -> str:
+    """Format the compact daily log message (`Day N: ||$SELECTION, by $PERSON||`)."""
+    clean_selection = html.escape(selection.strip(), quote=False)
+    clean_person = html.escape(person.strip(), quote=False)
+    return f"Day {day}: <tg-spoiler>{clean_selection}, by {clean_person}</tg-spoiler>"
+
+
 class TelegramClient:
     """Minimal outbound-only client for the Telegram Bot HTTP API."""
 

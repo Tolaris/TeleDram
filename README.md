@@ -8,6 +8,8 @@ Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleD
 2. Posts the reveal message to a Telegram channel or supergroup (optionally a specific **Topic**) with spoiler tags:
    > Today's selection was: ||$SELECTION, by $PERSON||!
 3. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required).
+4. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default):
+   > Day 1: ||$SELECTION, by $PERSON||
 
 No AI, no always-on server, no exported Google Service Account JSON keys, and no hardcoded spreadsheet IDs in the repository.
 
@@ -63,7 +65,7 @@ set -a && source .env && set +a
 
 `deploy/setup-gcp.sh` deploys in `TELEDRAM_ENV=test` by default (on the first deploy, accept the prompt to create the `cloud-run-source-deploy` Artifact Registry repo). Re-running the script is idempotent and skips adding duplicate Secret Manager versions; pass `ROTATE_SECRET=true` when intentionally rotating `TELEGRAM_BOT_TOKEN`.
 
-*(Optionally set `TELEGRAM_TEST_CHANNEL_ID` for a separate test chat, and/or `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID` when posting to specific Topics inside a supergroup. In `test` mode, `TELEGRAM_TEST_THREAD_ID` is used if set; otherwise it falls back to `TELEGRAM_THREAD_ID` when sharing the same chat.)*
+*(Optionally set `TELEGRAM_TEST_CHANNEL_ID` for a separate test chat, and/or `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID` when posting to specific Topics inside a supergroup. In `test` mode, `TELEGRAM_TEST_THREAD_ID` is used if set; otherwise it falls back to `TELEGRAM_THREAD_ID` when sharing the same chat. Set `TELEGRAM_LOG_THREAD_ID` (and optionally `TELEGRAM_LOG_CHANNEL_ID`) to also post a compact `Day N: ||$SELECTION, by $PERSON||` log entry on `prod` runs; `test` runs never write to the prod log unless `TELEGRAM_TEST_LOG_THREAD_ID` / `TELEGRAM_TEST_LOG_CHANNEL_ID` is explicitly set.)*
 
 ### Grant Google Sheet Access (Zero Key Files)
 

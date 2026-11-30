@@ -13,7 +13,12 @@ from urllib.parse import quote
 from teledram.config import LONDON_TZ, Config, ConfigError, load_config
 from teledram.facts import select_fact
 from teledram.sheets import DayEntry, SheetError, fetch_sheet_entries, get_entry_for_day
-from teledram.telegram import TelegramAPIError, TelegramClient, format_selection_message
+from teledram.telegram import (
+    TelegramAPIError,
+    TelegramClient,
+    format_log_message,
+    format_selection_message,
+)
 
 
 def log_event(severity: str, message: str, **fields: object) -> None:
@@ -56,6 +61,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--thread-id",
         default=None,
         help="Optional Telegram forum topic message_thread_id override.",
+    )
+    parser.add_argument(
+        "--log-channel-id",
+        default=None,
+        help="Optional Telegram channel/group ID override for the compact daily log.",
+    )
+    parser.add_argument(
+        "--log-thread-id",
+        default=None,
+        help="Optional Telegram forum topic message_thread_id override for the compact daily log.",
     )
     parser.add_argument(
         "--test-date",
@@ -134,16 +149,19 @@ def run(
                 )
                 continue
             reveal_msg = format_selection_message(entry.selection, entry.person)
-            log_event(
-                "INFO",
-                "Dry-run preview",
-                env=config.env,
-                tab=config.sheet_tab,
-                date=f"{preview_year:04d}-12-{day:02d}",
-                message_1_html=reveal_msg,
-                message_2_fact=fact.text,
-                fact_index=fact.index,
-            )
+            preview_fields: dict[str, object] = {
+                "env": config.env,
+                "tab": config.sheet_tab,
+                "date": f"{preview_year:04d}-12-{day:02d}",
+                "message_1_html": reveal_msg,
+                "message_2_fact": fact.text,
+                "fact_index": fact.index,
+            }
+            if config.log_channel_id is not None or config.log_thread_id is not None:
+                preview_fields["log_message_html"] = format_log_message(
+                    day, entry.selection, entry.person
+                )
+            log_event("INFO", "Dry-run preview", **preview_fields)
         return 0
 
     target_date, is_test_mode = _resolve_target_date(config, london_now)
@@ -177,22 +195,31 @@ def run(
 
     reveal_html = format_selection_message(entry.selection, entry.person)
     fact = select_fact(year=target_date.year, day=target_date.day, seed=config.fact_seed)
+    log_enabled = config.log_channel_id is not None or config.log_thread_id is not None
+    log_html = (
+        format_log_message(target_date.day, entry.selection, entry.person)
+        if log_enabled
+        else None
+    )
 
     if config.dry_run:
-        log_event(
-            "INFO",
-            "Dry run complete (no messages sent to Telegram).",
-            env=config.env,
-            tab=config.sheet_tab,
-            target_date=target_date.isoformat(),
-            test_mode=is_test_mode,
-            dry_run=True,
-            channel_id=config.channel_id,
-            thread_id=config.thread_id,
-            message_1_html=reveal_html,
-            message_2_fact=fact.text,
-            fact_index=fact.index,
-        )
+        dry_run_fields: dict[str, object] = {
+            "env": config.env,
+            "tab": config.sheet_tab,
+            "target_date": target_date.isoformat(),
+            "test_mode": is_test_mode,
+            "dry_run": True,
+            "channel_id": config.channel_id,
+            "thread_id": config.thread_id,
+            "message_1_html": reveal_html,
+            "message_2_fact": fact.text,
+            "fact_index": fact.index,
+        }
+        if log_html is not None:
+            dry_run_fields["log_channel_id"] = config.log_channel_id
+            dry_run_fields["log_thread_id"] = config.log_thread_id
+            dry_run_fields["log_message_html"] = log_html
+        log_event("INFO", "Dry run complete (no messages sent to Telegram).", **dry_run_fields)
         return 0
 
     assert config.bot_token is not None
@@ -237,6 +264,25 @@ def run(
             fact_index=fact.index,
         )
 
+        if log_html is not None and config.log_channel_id is not None:
+            log_msg_id = telegram.send_message(
+                config.log_channel_id,
+                log_html,
+                parse_mode="HTML",
+                message_thread_id=config.log_thread_id,
+            )
+            log_event(
+                "INFO",
+                "Posted whisky log message.",
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                log_channel_id=config.log_channel_id,
+                log_thread_id=config.log_thread_id,
+                log_message_id=log_msg_id,
+            )
+
     return 0
 
 
@@ -262,6 +308,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             sheet_tab_override=args.sheet_tab,
             channel_id_override=args.channel_id,
             thread_id_override=args.thread_id,
+            log_channel_id_override=args.log_channel_id,
+            log_thread_id_override=args.log_thread_id,
             test_date_override=args.test_date,
             fact_seed_override=args.fact_seed,
             dry_run_override=True if args.dry_run else None,
