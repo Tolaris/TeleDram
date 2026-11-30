@@ -106,3 +106,40 @@ def test_fetch_sheet_entries_handles_403() -> None:
             http_client=client,
             access_token="fake-token",
         )
+
+
+def test_fetch_sheet_entries_rejects_invalid_sheet_id() -> None:
+    with pytest.raises(SheetError, match="Invalid Google Spreadsheet ID"):
+        fetch_sheet_entries("../escape", "Day", access_token="fake-token")
+
+
+def test_fetch_sheet_entries_wraps_google_auth_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from google.auth.exceptions import GoogleAuthError
+
+    def boom(*args: object, **kwargs: object) -> object:
+        raise GoogleAuthError("no ADC credentials found")
+
+    monkeypatch.setattr("teledram.sheets.google.auth.default", boom)
+    with pytest.raises(SheetError, match="Google authentication failed"):
+        fetch_sheet_entries("sheet-xyz", "Day")
+
+
+def test_fetch_sheet_entries_redacts_bearer_token_on_http_error() -> None:
+    secret_token = "ya29.SUPER_SECRET_OAUTH_TOKEN"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.TooManyRedirects(f"redirected with {secret_token}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(SheetError) as exc_info:
+        fetch_sheet_entries(
+            "sheet-xyz",
+            "Day",
+            http_client=client,
+            access_token=secret_token,
+            max_attempts=1,
+        )
+
+    assert secret_token not in str(exc_info.value)
+    assert "<REDACTED>" in str(exc_info.value)
+    assert exc_info.value.__cause__ is None

@@ -160,3 +160,31 @@ def test_load_config_invalid_thread_id(bad_thread: str) -> None:
                 "TELEGRAM_THREAD_ID": bad_thread,
             }
         )
+
+
+def test_config_repr_hides_bot_token() -> None:
+    secret = "999999:SUPER_SECRET_TOKEN"
+    cfg = load_config(
+        environ={
+            "GOOGLE_SHEET_ID": "sheet-abc",
+            "TELEGRAM_BOT_TOKEN": secret,
+            "TELEGRAM_CHANNEL_ID": "-100group",
+        }
+    )
+    assert secret not in repr(cfg)
+    assert "bot_token" not in repr(cfg)
+
+
+@pytest.mark.parametrize(
+    "bad_sheet_id",
+    ["..", "../other", "abc/def", "sheet?key=1", "sheet id", "sheet#frag"],
+)
+def test_load_config_rejects_invalid_sheet_id(bad_sheet_id: str) -> None:
+    with pytest.raises(ConfigError, match="GOOGLE_SHEET_ID"):
+        load_config(
+            environ={
+                "GOOGLE_SHEET_ID": bad_sheet_id,
+                "TELEGRAM_BOT_TOKEN": "123:secret",
+                "TELEGRAM_CHANNEL_ID": "-100group",
+            }
+        )

@@ -8,7 +8,8 @@
 #   TELEGRAM_CHANNEL_ID  Target Telegram channel ID (@username or -100...)
 #
 # Optional environment variables:
-#   TELEGRAM_BOT_TOKEN        Telegram bot token (required on first run to create secret)
+#   TELEGRAM_BOT_TOKEN        Telegram bot token (required on first run, or when ROTATE_SECRET=true)
+#   ROTATE_SECRET             Set to "true" to add a new Secret Manager version when the secret exists
 #   TELEGRAM_TEST_CHANNEL_ID  Optional separate channel/group used when TELEDRAM_ENV=test
 #   TELEGRAM_THREAD_ID        Optional Telegram forum topic ID (message_thread_id) for prod
 #   TELEGRAM_TEST_THREAD_ID   Optional Telegram forum topic ID used when TELEDRAM_ENV=test
@@ -27,6 +28,7 @@ REGION="${REGION:-europe-west2}"
 JOB_NAME="${JOB_NAME:-teledram}"
 SCHEDULER_NAME="${SCHEDULER_NAME:-teledram-daily}"
 SECRET_NAME="${SECRET_NAME:-teledram-bot-token}"
+ROTATE_SECRET="${ROTATE_SECRET:-false}"
 TELEDRAM_ENV="${TELEDRAM_ENV:-test}"
 FACT_SEED="${FACT_SEED:-teledram-v1}"
 
@@ -38,6 +40,23 @@ SCHEDULER_SA_EMAIL="${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+ENV_VARS_FILE=""
+cleanup() {
+  if [[ -n "${ENV_VARS_FILE}" && -f "${ENV_VARS_FILE}" ]]; then
+    rm -f "${ENV_VARS_FILE}"
+  fi
+}
+trap cleanup EXIT
+
+yaml_quote() {
+  local val="$1"
+  if [[ "${val}" == *$'\n'* || "${val}" == *$'\r'* ]]; then
+    echo "Error: environment variable values must not contain newlines." >&2
+    exit 1
+  fi
+  printf "'%s'" "${val//\'/\'\'}"
+}
 
 echo "==> Setting active GCP project to ${PROJECT_ID}"
 gcloud config set project "${PROJECT_ID}" >/dev/null
@@ -68,10 +87,13 @@ if ! gcloud secrets describe "${SECRET_NAME}" >/dev/null 2>&1; then
   printf '%s' "${TELEGRAM_BOT_TOKEN}" | gcloud secrets create "${SECRET_NAME}" \
     --replication-policy="automatic" \
     --data-file=-
-elif [[ -n "${TELEGRAM_BOT_TOKEN:-}" ]]; then
+elif [[ "${ROTATE_SECRET}" == "true" || "${ROTATE_SECRET}" == "1" ]]; then
+  : "${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN when ROTATE_SECRET=true}"
   echo "==> Adding new secret version to '${SECRET_NAME}'"
   printf '%s' "${TELEGRAM_BOT_TOKEN}" | gcloud secrets versions add "${SECRET_NAME}" \
     --data-file=-
+else
+  echo "==> Secret '${SECRET_NAME}' already exists (skipping version add; set ROTATE_SECRET=true to rotate)"
 fi
 
 echo "==> Granting '${RUNNER_SA_EMAIL}' access to secret '${SECRET_NAME}'"
@@ -79,16 +101,23 @@ gcloud secrets add-iam-policy-binding "${SECRET_NAME}" \
   --member="serviceAccount:${RUNNER_SA_EMAIL}" \
   --role="roles/secretmanager.secretAccessor" >/dev/null
 
-ENV_VARS="TELEDRAM_ENV=${TELEDRAM_ENV},GOOGLE_SHEET_ID=${GOOGLE_SHEET_ID},TELEGRAM_CHANNEL_ID=${TELEGRAM_CHANNEL_ID},FACT_SEED=${FACT_SEED}"
-if [[ -n "${TELEGRAM_TEST_CHANNEL_ID:-}" ]]; then
-  ENV_VARS="${ENV_VARS},TELEGRAM_TEST_CHANNEL_ID=${TELEGRAM_TEST_CHANNEL_ID}"
-fi
-if [[ -n "${TELEGRAM_THREAD_ID:-}" ]]; then
-  ENV_VARS="${ENV_VARS},TELEGRAM_THREAD_ID=${TELEGRAM_THREAD_ID}"
-fi
-if [[ -n "${TELEGRAM_TEST_THREAD_ID:-}" ]]; then
-  ENV_VARS="${ENV_VARS},TELEGRAM_TEST_THREAD_ID=${TELEGRAM_TEST_THREAD_ID}"
-fi
+ENV_VARS_FILE="$(mktemp)"
+chmod 600 "${ENV_VARS_FILE}"
+{
+  printf 'TELEDRAM_ENV: %s\n' "$(yaml_quote "${TELEDRAM_ENV}")"
+  printf 'GOOGLE_SHEET_ID: %s\n' "$(yaml_quote "${GOOGLE_SHEET_ID}")"
+  printf 'TELEGRAM_CHANNEL_ID: %s\n' "$(yaml_quote "${TELEGRAM_CHANNEL_ID}")"
+  printf 'FACT_SEED: %s\n' "$(yaml_quote "${FACT_SEED}")"
+  if [[ -n "${TELEGRAM_TEST_CHANNEL_ID:-}" ]]; then
+    printf 'TELEGRAM_TEST_CHANNEL_ID: %s\n' "$(yaml_quote "${TELEGRAM_TEST_CHANNEL_ID}")"
+  fi
+  if [[ -n "${TELEGRAM_THREAD_ID:-}" ]]; then
+    printf 'TELEGRAM_THREAD_ID: %s\n' "$(yaml_quote "${TELEGRAM_THREAD_ID}")"
+  fi
+  if [[ -n "${TELEGRAM_TEST_THREAD_ID:-}" ]]; then
+    printf 'TELEGRAM_TEST_THREAD_ID: %s\n' "$(yaml_quote "${TELEGRAM_TEST_THREAD_ID}")"
+  fi
+} > "${ENV_VARS_FILE}"
 
 echo "==> Building and deploying Cloud Run Job '${JOB_NAME}' in ${REGION} (env=${TELEDRAM_ENV})"
 gcloud run jobs deploy "${JOB_NAME}" \
@@ -96,7 +125,7 @@ gcloud run jobs deploy "${JOB_NAME}" \
   --region "${REGION}" \
   --service-account "${RUNNER_SA_EMAIL}" \
   --set-secrets "TELEGRAM_BOT_TOKEN=${SECRET_NAME}:latest" \
-  --set-env-vars "${ENV_VARS}" \
+  --env-vars-file "${ENV_VARS_FILE}" \
   --memory 512Mi \
   --cpu 1 \
   --max-retries 0 \

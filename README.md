@@ -35,10 +35,13 @@ Both the **`Day Test`** (test) and **`Day`** (prod) tabs use header-matched colu
    - **Group / supergroup (including Topics):** Add the bot as a regular member (admin permissions are not needed unless posting is restricted).
 4. Get your chat ID (`TELEGRAM_CHANNEL_ID`) and, if using **Topics**, your topic ID (`TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID`):
    - **Public channel:** `@your_channel_username`
-   - **Private channel or supergroup:** post a temporary message in the channel — or `/ping@YourBotUsername` inside the group or specific topic (required when Group Privacy Mode is on) — then run:
+   - **Private channel or supergroup:** post a temporary message in the channel — or `/ping@YourBotUsername` inside the group or specific topic (required when Group Privacy Mode is on) — then run (using stdin so the token is not saved in shell history or visible in `ps`):
      ```bash
-     curl -s "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates" \
+     read -rsp "Telegram bot token: " TELEGRAM_BOT_TOKEN; echo
+     printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$TELEGRAM_BOT_TOKEN" \
+       | curl -s -K - \
        | jq '.result[] | (.channel_post // .message) | select(. != null) | {chat_id: .chat.id, thread_id: .message_thread_id, topic: .reply_to_message.forum_topic_created.name, title: .chat.title}'
+     unset TELEGRAM_BOT_TOKEN
      ```
      Copy the numeric `chat_id` (starts with `-100...`). If your supergroup has **Topics** enabled, also copy `thread_id` (`message_thread_id`) for `TELEGRAM_THREAD_ID` (prod topic) and/or `TELEGRAM_TEST_THREAD_ID` (test topic).
 
@@ -46,24 +49,19 @@ Both the **`Day Test`** (test) and **`Day`** (prod) tabs use header-matched colu
 
 ## 2. Deploy to GCP Cloud Run Jobs
 
-You can pass variables inline or load them from a local `.env` file (copied from `.env.example`, ignored by `.gitignore` and `.dockerignore`):
+Load variables from a local `.env` file (copied from `.env.example`, ignored by `.gitignore` and `.dockerignore`) so `TELEGRAM_BOT_TOKEN` is never recorded in shell history:
 
 ```bash
+cp .env.example .env
+chmod 600 .env
+# Edit .env with your PROJECT_ID, GOOGLE_SHEET_ID, TELEGRAM_CHANNEL_ID, and TELEGRAM_BOT_TOKEN
+
 chmod +x deploy/setup-gcp.sh
-
-# Option A: pass inline
-PROJECT_ID="your-gcp-project-id" \
-GOOGLE_SHEET_ID="your-google-sheet-id" \
-TELEGRAM_CHANNEL_ID="-1001234567890" \
-TELEGRAM_BOT_TOKEN="123456789:your-bot-token" \
-./deploy/setup-gcp.sh
-
-# Option B: load and export from a local .env file
 set -a && source .env && set +a
 ./deploy/setup-gcp.sh
 ```
 
-`deploy/setup-gcp.sh` deploys in `TELEDRAM_ENV=test` by default (on the first deploy, accept the prompt to create the `cloud-run-source-deploy` Artifact Registry repo).
+`deploy/setup-gcp.sh` deploys in `TELEDRAM_ENV=test` by default (on the first deploy, accept the prompt to create the `cloud-run-source-deploy` Artifact Registry repo). Re-running the script is idempotent and skips adding duplicate Secret Manager versions; pass `ROTATE_SECRET=true` when intentionally rotating `TELEGRAM_BOT_TOKEN`.
 
 *(Optionally set `TELEGRAM_TEST_CHANNEL_ID` for a separate test chat, and/or `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID` when posting to specific Topics inside a supergroup. In `test` mode, `TELEGRAM_TEST_THREAD_ID` is used if set; otherwise it falls back to `TELEGRAM_THREAD_ID` when sharing the same chat.)*
 
@@ -155,6 +153,8 @@ gcloud auth application-default login \
 teledram --env test --sheet-id "<YOUR_GOOGLE_SHEET_ID>" --test-date "12 Dec" --dry-run
 teledram --env test --sheet-id "<YOUR_GOOGLE_SHEET_ID>" --all-days --dry-run
 ```
+
+*(Note: `roles/iam.serviceAccountTokenCreator` on `teledram-runner` also allows minting tokens that can access `teledram-bot-token` in Secret Manager. In a shared GCP project, remove this IAM binding when you finish local testing.)*
 
 ---
 

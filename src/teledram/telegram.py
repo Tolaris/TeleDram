@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import time
+from urllib.parse import quote
 
 import httpx
 
@@ -45,6 +46,9 @@ class TelegramClient:
         self._owns_client = http_client is None
         self._client = http_client or httpx.Client(timeout=15.0)
 
+    def __repr__(self) -> str:
+        return f"TelegramClient(api_base={self._api_base!r})"
+
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
@@ -56,7 +60,11 @@ class TelegramClient:
         self.close()
 
     def _redact(self, text: str) -> str:
-        return text.replace(self._bot_token, "<REDACTED>")
+        redacted = text.replace(self._bot_token, "<REDACTED>")
+        encoded = quote(self._bot_token, safe="")
+        if encoded != self._bot_token:
+            redacted = redacted.replace(encoded, "<REDACTED>")
+        return redacted
 
     def send_message(
         self,
@@ -88,7 +96,11 @@ class TelegramClient:
                 raise TelegramAPIError(
                     f"Network error calling Telegram sendMessage after {self._max_attempts} "
                     f"attempts: {self._redact(str(exc))}"
-                ) from exc
+                ) from None
+            except httpx.HTTPError as exc:
+                raise TelegramAPIError(
+                    f"HTTP error calling Telegram sendMessage: {self._redact(str(exc))}"
+                ) from None
 
             if response.status_code == 429 and attempt < self._max_attempts:
                 retry_after = 1.0
@@ -107,10 +119,10 @@ class TelegramClient:
 
             try:
                 body = response.json()
-            except ValueError as exc:
+            except ValueError:
                 raise TelegramAPIError(
                     f"Telegram API returned non-JSON response (HTTP {response.status_code})."
-                ) from exc
+                ) from None
 
             if response.status_code >= 400 or not body.get("ok"):
                 description = body.get("description", response.text)

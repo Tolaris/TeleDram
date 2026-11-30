@@ -178,3 +178,31 @@ def test_run_dry_run_does_not_call_telegram(capsys: pytest.CaptureFixture[str]) 
     assert logged["dry_run"] is True
     assert logged["test_mode"] is True
     assert "<tg-spoiler>Test Whiskey Day 1, by Zoë</tg-spoiler>" in logged["message_1_html"]
+
+
+def test_main_redacts_bot_token_on_unexpected_exception(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from teledram.main import main
+
+    secret = "777777:UNEXPECTED_SECRET_TOKEN"
+    monkeypatch.setenv("GOOGLE_SHEET_ID", "sheet-id")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", secret)
+    monkeypatch.setenv("TELEGRAM_CHANNEL_ID", "-100prod")
+
+    def boom(_: Config) -> int:
+        raise RuntimeError(f"boom while calling /bot{secret}/sendMessage")
+
+    monkeypatch.setattr("teledram.main.run", boom)
+
+    exit_code = main([])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert secret not in captured.out
+    assert secret not in captured.err
+    logged = json.loads(captured.out.strip())
+    assert logged["severity"] == "ERROR"
+    assert logged["error_type"] == "RuntimeError"
+    assert "<REDACTED>" in logged["message"]

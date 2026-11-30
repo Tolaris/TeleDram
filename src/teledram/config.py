@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -29,6 +29,7 @@ _DAY_ONLY_RE = re.compile(r"^(\d{1,2})$")
 _DM_RE = re.compile(rf"^(\d{{1,2}})\s+{_DEC_NAMES}(?:[,\s]+(\d{{4}}))?$", re.IGNORECASE)
 _MD_RE = re.compile(rf"^{_DEC_NAMES}\s+(\d{{1,2}})(?:[,\s]+(\d{{4}}))?$", re.IGNORECASE)
 _ISO_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+_SHEET_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class ConfigError(ValueError):
@@ -40,7 +41,7 @@ class Config:
     env: EnvMode
     sheet_id: str
     sheet_tab: str
-    bot_token: str | None
+    bot_token: str | None = field(repr=False)
     channel_id: str | None
     thread_id: int | None = None
     fact_seed: str = DEFAULT_FACT_SEED
@@ -156,6 +157,10 @@ def load_config(
     if not sheet_id:
         raise ConfigError(
             "GOOGLE_SHEET_ID is required (pass --sheet-id or set GOOGLE_SHEET_ID)."
+        )
+    if not _SHEET_ID_RE.fullmatch(sheet_id):
+        raise ConfigError(
+            f"GOOGLE_SHEET_ID must contain only letters, digits, '-' and '_', got {sheet_id!r}."
         )
 
     raw_tab = (

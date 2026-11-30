@@ -8,5 +8,9 @@ __pycache__/
 *.pyc
 .env
 .env.*
+*.pem
+*.key
+*service-account*.json
+credentials.json
 tests/
 deploy/
