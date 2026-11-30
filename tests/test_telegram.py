@@ -61,3 +61,29 @@ def test_send_message_redacts_token_on_error() -> None:
 
     assert secret not in str(exc_info.value)
     assert "<REDACTED>" in str(exc_info.value)
+
+
+def test_send_message_includes_thread_id_when_set() -> None:
+    requests_seen: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests_seen.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 77}})
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with TelegramClient("999:secret-token", http_client=http_client) as tg:
+        msg_id = tg.send_message(
+            "-100123",
+            "Hello topic!",
+            message_thread_id=456,
+        )
+
+    assert msg_id == 77
+    assert requests_seen == [
+        {
+            "chat_id": "-100123",
+            "text": "Hello topic!",
+            "message_thread_id": 456,
+            "link_preview_options": {"is_disabled": True},
+        }
+    ]

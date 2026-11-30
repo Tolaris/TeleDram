@@ -9,7 +9,9 @@
 #
 # Optional environment variables:
 #   TELEGRAM_BOT_TOKEN        Telegram bot token (required on first run to create secret)
-#   TELEGRAM_TEST_CHANNEL_ID  Optional separate channel used when TELEDRAM_ENV=test
+#   TELEGRAM_TEST_CHANNEL_ID  Optional separate channel/group used when TELEDRAM_ENV=test
+#   TELEGRAM_THREAD_ID        Optional Telegram forum topic ID (message_thread_id) for prod
+#   TELEGRAM_TEST_THREAD_ID   Optional Telegram forum topic ID used when TELEDRAM_ENV=test
 #   TELEDRAM_ENV              Initial mode: "test" (default, reads "Day Test") or "prod" ("Day")
 #   FACT_SEED                 Deterministic shuffle seed (default: "teledram-v1")
 #   REGION                    GCP region (default: "europe-west2")
@@ -80,6 +82,12 @@ gcloud secrets add-iam-policy-binding "${SECRET_NAME}" \
 ENV_VARS="TELEDRAM_ENV=${TELEDRAM_ENV},GOOGLE_SHEET_ID=${GOOGLE_SHEET_ID},TELEGRAM_CHANNEL_ID=${TELEGRAM_CHANNEL_ID},FACT_SEED=${FACT_SEED}"
 if [[ -n "${TELEGRAM_TEST_CHANNEL_ID:-}" ]]; then
   ENV_VARS="${ENV_VARS},TELEGRAM_TEST_CHANNEL_ID=${TELEGRAM_TEST_CHANNEL_ID}"
+fi
+if [[ -n "${TELEGRAM_THREAD_ID:-}" ]]; then
+  ENV_VARS="${ENV_VARS},TELEGRAM_THREAD_ID=${TELEGRAM_THREAD_ID}"
+fi
+if [[ -n "${TELEGRAM_TEST_THREAD_ID:-}" ]]; then
+  ENV_VARS="${ENV_VARS},TELEGRAM_TEST_THREAD_ID=${TELEGRAM_TEST_THREAD_ID}"
 fi
 
 echo "==> Building and deploying Cloud Run Job '${JOB_NAME}' in ${REGION} (env=${TELEDRAM_ENV})"

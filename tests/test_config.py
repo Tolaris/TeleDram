@@ -112,3 +112,51 @@ def test_load_config_all_days_requires_dry_run() -> None:
             },
             all_days=True,
         )
+
+
+def test_load_config_forum_topic_thread_ids() -> None:
+    base_env = {
+        "GOOGLE_SHEET_ID": "sheet-abc",
+        "TELEGRAM_BOT_TOKEN": "123:secret",
+        "TELEGRAM_CHANNEL_ID": "-100group",
+        "TELEGRAM_THREAD_ID": "10",
+        "TELEGRAM_TEST_THREAD_ID": "42",
+    }
+
+    cfg_test = load_config(environ={**base_env, "TELEDRAM_ENV": "test"})
+    assert cfg_test.channel_id == "-100group"
+    assert cfg_test.thread_id == 42
+
+    cfg_prod = load_config(environ={**base_env, "TELEDRAM_ENV": "prod"})
+    assert cfg_prod.channel_id == "-100group"
+    assert cfg_prod.thread_id == 10
+
+    # Same chat without TELEGRAM_TEST_THREAD_ID falls back to TELEGRAM_THREAD_ID
+    same_chat_env = {
+        "GOOGLE_SHEET_ID": "sheet-abc",
+        "TELEGRAM_BOT_TOKEN": "123:secret",
+        "TELEGRAM_CHANNEL_ID": "-100group",
+        "TELEGRAM_THREAD_ID": "10",
+        "TELEDRAM_ENV": "test",
+    }
+    assert load_config(environ=same_chat_env).thread_id == 10
+
+    # Separate test channel does NOT inherit prod TELEGRAM_THREAD_ID
+    separate_test_chat_env = {
+        **same_chat_env,
+        "TELEGRAM_TEST_CHANNEL_ID": "-100other",
+    }
+    assert load_config(environ=separate_test_chat_env).thread_id is None
+
+
+@pytest.mark.parametrize("bad_thread", ["abc", "0", "-5"])
+def test_load_config_invalid_thread_id(bad_thread: str) -> None:
+    with pytest.raises(ConfigError, match="positive integer"):
+        load_config(
+            environ={
+                "GOOGLE_SHEET_ID": "sheet-abc",
+                "TELEGRAM_BOT_TOKEN": "123:secret",
+                "TELEGRAM_CHANNEL_ID": "-100group",
+                "TELEGRAM_THREAD_ID": bad_thread,
+            }
+        )

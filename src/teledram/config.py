@@ -42,6 +42,7 @@ class Config:
     sheet_tab: str
     bot_token: str | None
     channel_id: str | None
+    thread_id: int | None = None
     fact_seed: str = DEFAULT_FACT_SEED
     test_date: date | None = None
     dry_run: bool = False
@@ -57,6 +58,21 @@ def parse_bool(raw: str | None, default: bool = False) -> bool:
     if normalized in _FALSY:
         return False
     raise ConfigError(f"Invalid boolean value: {raw!r}")
+
+
+def parse_thread_id(raw: str | None) -> int | None:
+    if raw is None or not raw.strip():
+        return None
+    text = raw.strip()
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise ConfigError(
+            f"Telegram thread ID must be a positive integer, got {raw!r}"
+        ) from exc
+    if value <= 0:
+        raise ConfigError(f"Telegram thread ID must be a positive integer, got {raw!r}")
+    return value
 
 
 def parse_env_mode(raw: str | None) -> EnvMode:
@@ -117,6 +133,7 @@ def load_config(
     sheet_id_override: str | None = None,
     sheet_tab_override: str | None = None,
     channel_id_override: str | None = None,
+    thread_id_override: str | None = None,
     test_date_override: str | None = None,
     fact_seed_override: str | None = None,
     dry_run_override: bool | None = None,
@@ -169,16 +186,30 @@ def load_config(
 
     bot_token = env_map.get("TELEGRAM_BOT_TOKEN", "").strip() or None
 
+    test_channel_env = env_map.get("TELEGRAM_TEST_CHANNEL_ID", "").strip()
     if channel_id_override is not None and channel_id_override.strip():
         channel_id: str | None = channel_id_override.strip()
     elif env_mode == "test":
         channel_id = (
-            env_map.get("TELEGRAM_TEST_CHANNEL_ID", "").strip()
+            test_channel_env
             or env_map.get("TELEGRAM_CHANNEL_ID", "").strip()
             or None
         )
     else:
         channel_id = env_map.get("TELEGRAM_CHANNEL_ID", "").strip() or None
+
+    if thread_id_override is not None and thread_id_override.strip():
+        thread_id = parse_thread_id(thread_id_override)
+    elif env_mode == "test":
+        raw_test_thread = env_map.get("TELEGRAM_TEST_THREAD_ID", "").strip()
+        if raw_test_thread:
+            thread_id = parse_thread_id(raw_test_thread)
+        elif not test_channel_env:
+            thread_id = parse_thread_id(env_map.get("TELEGRAM_THREAD_ID"))
+        else:
+            thread_id = None
+    else:
+        thread_id = parse_thread_id(env_map.get("TELEGRAM_THREAD_ID"))
 
     if not dry_run:
         if not bot_token:
@@ -203,6 +234,7 @@ def load_config(
         sheet_tab=sheet_tab,
         bot_token=bot_token,
         channel_id=channel_id,
+        thread_id=thread_id,
         fact_seed=fact_seed,
         test_date=test_date,
         dry_run=dry_run,

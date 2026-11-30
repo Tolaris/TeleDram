@@ -64,8 +64,9 @@ class TelegramClient:
         text: str,
         *,
         parse_mode: str | None = None,
+        message_thread_id: int | None = None,
     ) -> int:
-        """Send a single message to a Telegram channel/chat and return its message_id."""
+        """Send a single message to a Telegram channel/chat (or topic) and return its message_id."""
         url = f"{self._api_base}/bot{self._bot_token}/sendMessage"
         payload: dict[str, object] = {
             "chat_id": chat_id,
@@ -74,6 +75,8 @@ class TelegramClient:
         }
         if parse_mode is not None:
             payload["parse_mode"] = parse_mode
+        if message_thread_id is not None:
+            payload["message_thread_id"] = message_thread_id
 
         for attempt in range(1, self._max_attempts + 1):
             try:

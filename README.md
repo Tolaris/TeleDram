@@ -32,13 +32,14 @@ Both the **`Day Test`** (test) and **`Day`** (prod) tabs use header-matched colu
 2. Name: `TeleDram`, username: e.g. `TeleDramWhiskyBot`. Copy the HTTP API token.
 3. Open your Telegram channel → **Administrators** → **Add Administrator** → select your bot.
 4. Grant **only** the **Post Messages** permission.
-5. Get your channel ID (`TELEGRAM_CHANNEL_ID`):
+5. Get your channel or supergroup ID (`TELEGRAM_CHANNEL_ID`):
    - **Public channel:** `@your_channel_username`
-   - **Private channel:** post a temporary message in the channel, run:
+   - **Private channel or supergroup:** post a temporary message (or `/ping@YourBotUsername` in a group/topic), run:
      ```bash
-     curl -s "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates" | jq '.result[].channel_post.chat'
+     curl -s "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates" \
+       | jq '.result[] | (.channel_post // .message) | {chat_id: .chat.id, thread_id: .message_thread_id, title: .chat.title}'
      ```
-     and copy the numeric `"id"` (starts with `-100...`).
+     and copy the numeric `chat_id` (starts with `-100...`). If your supergroup has **Topics** enabled, also copy `thread_id` (`message_thread_id`) for `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID`.
 
 ---
 
@@ -54,7 +55,7 @@ TELEGRAM_BOT_TOKEN="123456789:your-bot-token" \
 ./deploy/setup-gcp.sh
 ```
 
-*(Optionally pass `TELEGRAM_TEST_CHANNEL_ID="-100..."` to route `TELEDRAM_ENV=test` runs to a separate private test channel.)*
+*(Optionally pass `TELEGRAM_TEST_CHANNEL_ID="-100..."` for a separate test chat, and/or `TELEGRAM_THREAD_ID` / `TELEGRAM_TEST_THREAD_ID` when posting to specific Topics inside a supergroup.)*
 
 ### Grant Google Sheet Access (Zero Key Files)
 

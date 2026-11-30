@@ -48,7 +48,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--channel-id",
         default=None,
-        help="Telegram channel ID override (@username or -100...).",
+        help="Telegram channel/group ID override (@username or -100...).",
+    )
+    parser.add_argument(
+        "--thread-id",
+        default=None,
+        help="Optional Telegram forum topic message_thread_id override.",
     )
     parser.add_argument(
         "--test-date",
@@ -181,6 +186,7 @@ def run(
             test_mode=is_test_mode,
             dry_run=True,
             channel_id=config.channel_id,
+            thread_id=config.thread_id,
             message_1_html=reveal_html,
             message_2_fact=fact.text,
             fact_index=fact.index,
@@ -196,6 +202,7 @@ def run(
             config.channel_id,
             reveal_html,
             parse_mode="HTML",
+            message_thread_id=config.thread_id,
         )
         log_event(
             "INFO",
@@ -205,10 +212,15 @@ def run(
             target_date=target_date.isoformat(),
             test_mode=is_test_mode,
             channel_id=config.channel_id,
+            thread_id=config.thread_id,
             message_1_id=msg1_id,
         )
 
-        msg2_id = telegram.send_message(config.channel_id, fact.text)
+        msg2_id = telegram.send_message(
+            config.channel_id,
+            fact.text,
+            message_thread_id=config.thread_id,
+        )
         log_event(
             "INFO",
             "Posted whisky fact message.",
@@ -217,6 +229,7 @@ def run(
             target_date=target_date.isoformat(),
             test_mode=is_test_mode,
             channel_id=config.channel_id,
+            thread_id=config.thread_id,
             message_1_id=msg1_id,
             message_2_id=msg2_id,
             fact_index=fact.index,
@@ -233,6 +246,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             sheet_id_override=args.sheet_id,
             sheet_tab_override=args.sheet_tab,
             channel_id_override=args.channel_id,
+            thread_id_override=args.thread_id,
             test_date_override=args.test_date,
             fact_seed_override=args.fact_seed,
             dry_run_override=True if args.dry_run else None,

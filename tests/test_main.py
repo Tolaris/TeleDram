@@ -130,6 +130,7 @@ def test_run_test_mode_posts_simulated_dec_12_on_nov_29() -> None:
         sheet_tab="Day Test",
         bot_token="123:token",
         channel_id="-100channel",
+        thread_id=987,
         test_date=date(2026, 12, 12),
     )
 
@@ -143,6 +144,8 @@ def test_run_test_mode_posts_simulated_dec_12_on_nov_29() -> None:
     assert exit_code == 0
     assert fetched_tabs == ["Day Test"]
     assert len(sent) == 2
+    assert sent[0]["message_thread_id"] == 987
+    assert sent[1]["message_thread_id"] == 987
     assert (
         sent[0]["text"]
         == "Today's selection was: <tg-spoiler>Test Whiskey Day 12, by Mango</tg-spoiler>!"
