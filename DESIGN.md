@@ -118,7 +118,8 @@ sequenceDiagram
 2. **Message 2 — Optional Tasting Notes (`parse_mode="HTML"`):**
    When the optional `Tasting Notes` column (column E) is populated for that day, sent immediately after Message 1 in the same non-log `chat_id` (and `message_thread_id` if configured):
    ```html
-   Tasting notes: <tg-spoiler>{html.escape(tasting_notes, quote=False)}</tg-spoiler>
+   Tasting notes:
+   <tg-spoiler>{html.escape(tasting_notes, quote=False)}</tg-spoiler>
    ```
 
 3. **Message 3 — Whisky Fact (plain text):**

@@ -502,7 +502,7 @@ def test_run_posts_tasting_notes_as_second_message_in_non_log_channel() -> None:
     assert sent[1]["message_thread_id"] == 100
     assert sent[1]["parse_mode"] == "HTML"
     assert sent[1]["text"] == (
-        "Tasting notes: <tg-spoiler>Colour: Gold.\nNose: Sea salt &amp; peat.</tg-spoiler>"
+        "Tasting notes:\n<tg-spoiler>Colour: Gold.\nNose: Sea salt &amp; peat.</tg-spoiler>"
     )
     # 3. Fact in main topic
     assert sent[2]["message_thread_id"] == 100

@@ -32,7 +32,7 @@ def test_format_selection_message_escapes_html_preserves_markdown_chars() -> Non
 def test_format_tasting_notes_message_wraps_multiline_spoiler_and_escapes_html() -> None:
     msg = format_tasting_notes_message("Colour: Gold & amber.\r\nNose: Smoke <peat> & oak.")
     assert msg == (
-        "Tasting notes: "
+        "Tasting notes:\n"
         "<tg-spoiler>Colour: Gold &amp; amber.\nNose: Smoke &lt;peat&gt; &amp; oak.</tg-spoiler>"
     )
 
