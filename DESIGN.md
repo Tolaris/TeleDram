@@ -111,7 +111,7 @@ sequenceDiagram
 
 1. **Message 1 — Daily Reveal (`parse_mode="HTML"`):**
    ```html
-   Today's selection was: <tg-spoiler>{html.escape(selection, quote=False)}, by {html.escape(person, quote=False)}</tg-spoiler>!
+   Selection for day {day}: <tg-spoiler>{html.escape(selection, quote=False)}, by {html.escape(person, quote=False)}</tg-spoiler>!
    ```
    Using `<tg-spoiler>` with `parse_mode="HTML"` renders identically to `||...||` across all Telegram clients while avoiding `MarkdownV2`'s 18-character escaping pitfalls (hyphens, parentheses, decimals, apostrophes, exclamation marks in whisky names). `quote=False` preserves clean apostrophes/quotes.
 

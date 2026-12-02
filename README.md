@@ -6,7 +6,7 @@ Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleD
 
 1. Reads the day's whisky selection and selector from a Google Sheet (respecting the `Show?` posting gate).
 2. Posts the reveal message to a Telegram channel or supergroup (optionally a specific **Topic**) with spoiler tags:
-   > Today's selection was: ||$SELECTION, by $PERSON||!
+   > Selection for day $NUMBER: ||$SELECTION, by $PERSON||!
 3. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required).
 4. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default):
    > Day 1: ||$SELECTION, by $PERSON||

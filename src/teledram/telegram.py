@@ -15,7 +15,7 @@ class TelegramAPIError(RuntimeError):
     """Raised when the Telegram Bot API rejects or fails a sendMessage request."""
 
 
-def format_selection_message(selection: str, person: str) -> str:
+def format_selection_message(day: int, selection: str, person: str) -> str:
     """Format the daily whisky reveal message using Telegram HTML spoiler tags.
 
     Uses `<tg-spoiler>` with `parse_mode="HTML"` so whisky names containing MarkdownV2
@@ -24,7 +24,10 @@ def format_selection_message(selection: str, person: str) -> str:
     """
     clean_selection = html.escape(selection.strip(), quote=False)
     clean_person = html.escape(person.strip(), quote=False)
-    return f"Today's selection was: <tg-spoiler>{clean_selection}, by {clean_person}</tg-spoiler>!"
+    return (
+        f"Selection for day {day}: "
+        f"<tg-spoiler>{clean_selection}, by {clean_person}</tg-spoiler>!"
+    )
 
 
 def format_log_message(day: int, selection: str, person: str) -> str:

@@ -148,7 +148,7 @@ def run(
                     fact_index=fact.index,
                 )
                 continue
-            reveal_msg = format_selection_message(entry.selection, entry.person)
+            reveal_msg = format_selection_message(day, entry.selection, entry.person)
             preview_fields: dict[str, object] = {
                 "env": config.env,
                 "tab": config.sheet_tab,
@@ -193,7 +193,7 @@ def run(
         )
         return 0
 
-    reveal_html = format_selection_message(entry.selection, entry.person)
+    reveal_html = format_selection_message(target_date.day, entry.selection, entry.person)
     fact = select_fact(year=target_date.year, day=target_date.day, seed=config.fact_seed)
     log_enabled = config.log_channel_id is not None or config.log_thread_id is not None
     log_html = (

@@ -17,11 +17,12 @@ from teledram.telegram import (
 
 def test_format_selection_message_escapes_html_preserves_markdown_chars() -> None:
     msg = format_selection_message(
+        5,
         "Maker's Mark 12-Year-Old (55.4%) & <Reserve>!",
         "Zoë",
     )
     assert msg == (
-        "Today's selection was: "
+        "Selection for day 5: "
         "<tg-spoiler>Maker's Mark 12-Year-Old (55.4%) &amp; &lt;Reserve&gt;!, by Zoë</tg-spoiler>!"
     )
 
@@ -50,7 +51,7 @@ def test_send_message_posts_expected_payload() -> None:
     with TelegramClient("999:secret-token", http_client=http_client) as tg:
         msg_id = tg.send_message(
             "-100123",
-            "Today's selection was: <tg-spoiler>Ardbeg 10, by Zoë</tg-spoiler>!",
+            "Selection for day 1: <tg-spoiler>Ardbeg 10, by Zoë</tg-spoiler>!",
             parse_mode="HTML",
         )
 
@@ -58,7 +59,7 @@ def test_send_message_posts_expected_payload() -> None:
     assert requests_seen == [
         {
             "chat_id": "-100123",
-            "text": "Today's selection was: <tg-spoiler>Ardbeg 10, by Zoë</tg-spoiler>!",
+            "text": "Selection for day 1: <tg-spoiler>Ardbeg 10, by Zoë</tg-spoiler>!",
             "parse_mode": "HTML",
             "link_preview_options": {"is_disabled": True},
         }

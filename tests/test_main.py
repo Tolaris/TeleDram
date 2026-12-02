@@ -55,7 +55,7 @@ def test_run_posts_selection_and_fact_on_december_day() -> None:
     assert sent[0]["parse_mode"] == "HTML"
     assert (
         sent[0]["text"]
-        == "Today's selection was: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>!"
+        == "Selection for day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>!"
     )
     assert "parse_mode" not in sent[1]
     assert sent[1]["text"] == select_fact(2026, 1).text
@@ -148,7 +148,7 @@ def test_run_test_mode_posts_simulated_dec_12_on_nov_29() -> None:
     assert sent[1]["message_thread_id"] == 987
     assert (
         sent[0]["text"]
-        == "Today's selection was: <tg-spoiler>Test Whiskey Day 12, by Mango</tg-spoiler>!"
+        == "Selection for day 12: <tg-spoiler>Test Whiskey Day 12, by Mango</tg-spoiler>!"
     )
     assert sent[1]["text"] == select_fact(2026, 12).text
 
