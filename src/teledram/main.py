@@ -19,6 +19,7 @@ from teledram.telegram import (
     TelegramClient,
     format_log_message,
     format_selection_message,
+    format_tasting_notes_message,
     format_unspoilered_log_message,
 )
 
@@ -232,6 +233,10 @@ def run(
                 "message_2_fact": fact.text,
                 "fact_index": fact.index,
             }
+            if entry.tasting_notes:
+                preview_fields["tasting_notes_html"] = format_tasting_notes_message(
+                    entry.tasting_notes
+                )
             if config.log_channel_id is not None or config.log_thread_id is not None:
                 preview_fields["log_message_html"] = format_log_message(
                     day, entry.selection, entry.person
@@ -269,6 +274,9 @@ def run(
         return 0
 
     reveal_html = format_selection_message(target_date.day, entry.selection, entry.person)
+    tasting_notes_html = (
+        format_tasting_notes_message(entry.tasting_notes) if entry.tasting_notes else None
+    )
     fact = select_fact(year=target_date.year, day=target_date.day, seed=config.fact_seed)
     log_enabled = config.log_channel_id is not None or config.log_thread_id is not None
     log_html = (
@@ -290,6 +298,8 @@ def run(
             "message_2_fact": fact.text,
             "fact_index": fact.index,
         }
+        if tasting_notes_html is not None:
+            dry_run_fields["tasting_notes_html"] = tasting_notes_html
         if log_html is not None:
             dry_run_fields["log_channel_id"] = config.log_channel_id
             dry_run_fields["log_thread_id"] = config.log_thread_id
@@ -332,6 +342,27 @@ def run(
             message_1_id=msg1_id,
         )
 
+        tasting_notes_msg_id: int | None = None
+        if tasting_notes_html is not None:
+            tasting_notes_msg_id = telegram.send_message(
+                config.channel_id,
+                tasting_notes_html,
+                parse_mode="HTML",
+                message_thread_id=config.thread_id,
+            )
+            log_event(
+                "INFO",
+                "Posted whisky tasting notes message.",
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                message_1_id=msg1_id,
+                tasting_notes_message_id=tasting_notes_msg_id,
+            )
+
         msg2_id = telegram.send_message(
             config.channel_id,
             fact.text,
@@ -347,6 +378,7 @@ def run(
             channel_id=config.channel_id,
             thread_id=config.thread_id,
             message_1_id=msg1_id,
+            tasting_notes_message_id=tasting_notes_msg_id,
             message_2_id=msg2_id,
             fact_index=fact.index,
         )

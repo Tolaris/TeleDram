@@ -115,10 +115,16 @@ sequenceDiagram
    ```
    Using `<tg-spoiler>` with `parse_mode="HTML"` renders identically to `||...||` across all Telegram clients while avoiding `MarkdownV2`'s 18-character escaping pitfalls (hyphens, parentheses, decimals, apostrophes, exclamation marks in whisky names). `quote=False` preserves clean apostrophes/quotes.
 
-2. **Message 2 — Whisky Fact (plain text):**
-   Sent immediately after Message 1 to the same `chat_id` (and `message_thread_id` if configured), with `link_preview_options={"is_disabled": True}`.
+2. **Message 2 — Optional Tasting Notes (`parse_mode="HTML"`):**
+   When the optional `Tasting Notes` column (column E) is populated for that day, sent immediately after Message 1 in the same non-log `chat_id` (and `message_thread_id` if configured):
+   ```html
+   Tasting notes: <tg-spoiler>{html.escape(tasting_notes, quote=False)}</tg-spoiler>
+   ```
 
-3. **Message 3 — Optional Compact Daily Log (`parse_mode="HTML"`) & Previous-Day Un-spoilering:**
+3. **Message 3 — Whisky Fact (plain text):**
+   Sent immediately after Tasting Notes (or Message 1 if no tasting notes are present) to the same `chat_id` (and `message_thread_id` if configured), with `link_preview_options={"is_disabled": True}`.
+
+4. **Log Topic — Optional Compact Daily Log (`parse_mode="HTML"`) & Previous-Day Un-spoilering:**
    When configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), TeleDram first queries Google Cloud Logging (`entries:list`, via `roles/logging.viewer`) for the most recent earlier December log entry's `log_message_id` and edits it via Telegram `editMessageText` to remove the spoiler tag (`Day {prev_day}: {selection}, by {person}`). If no prior entry is found or editing fails, it logs a clean skip and continues. It then posts today's spoiler-protected log line:
    ```html
    Day {day}: <tg-spoiler>{html.escape(selection, quote=False)}, by {html.escape(person, quote=False)}</tg-spoiler>

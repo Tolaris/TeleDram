@@ -461,3 +461,53 @@ def test_run_dry_run_previews_previous_day_unspoiler(
     assert logged["previous_log_day"] == 1
     assert logged["previous_log_message_id"] == 150
     assert logged["previous_log_unspoilered_text"] == "Day 1: Talisker 10, by Zoë"
+
+
+def test_run_posts_tasting_notes_as_second_message_in_non_log_channel() -> None:
+    sent: list[dict[str, object]] = []
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+    )
+    entries = {
+        1: DayEntry(
+            day=1,
+            show=True,
+            selection="Talisker 10",
+            person="Zoë",
+            tasting_notes="Colour: Gold.\nNose: Sea salt & peat.",
+        ),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 1, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: _make_mock_telegram(sent),
+    )
+
+    assert exit_code == 0
+    assert len(sent) == 4
+    # 1. Reveal in main topic
+    assert sent[0]["message_thread_id"] == 100
+    assert sent[0]["parse_mode"] == "HTML"
+    assert sent[0]["text"] == "Selection for day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>!"
+    # 2. Tasting notes in main topic (not log topic)
+    assert sent[1]["message_thread_id"] == 100
+    assert sent[1]["parse_mode"] == "HTML"
+    assert sent[1]["text"] == (
+        "Tasting notes: <tg-spoiler>Colour: Gold.\nNose: Sea salt &amp; peat.</tg-spoiler>"
+    )
+    # 3. Fact in main topic
+    assert sent[2]["message_thread_id"] == 100
+    assert "parse_mode" not in sent[2]
+    assert sent[2]["text"] == select_fact(2026, 1).text
+    # 4. Compact log in log topic (no tasting notes)
+    assert sent[3]["message_thread_id"] == 300
+    assert sent[3]["text"] == "Day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>"

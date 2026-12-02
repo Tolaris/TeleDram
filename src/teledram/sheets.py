@@ -36,6 +36,7 @@ class DayEntry:
     show: bool
     selection: str
     person: str
+    tasting_notes: str = ""
 
 
 def _parse_day_cell(raw: str) -> int:
@@ -72,6 +73,7 @@ def parse_sheet_rows(rows: Sequence[Sequence[str]]) -> dict[int, DayEntry]:
       - Day
       - Selection
       - Person
+      - Tasting Notes (optional)
     """
     header_row_idx: int | None = None
     header_map: dict[str, int] = {}
@@ -95,6 +97,9 @@ def parse_sheet_rows(rows: Sequence[Sequence[str]]) -> dict[int, DayEntry]:
     show_col = header_map.get("show?")
     if show_col is None:
         show_col = header_map.get("show")
+    tasting_notes_col = header_map.get("tasting notes")
+    if tasting_notes_col is None:
+        tasting_notes_col = header_map.get("tasting_notes")
 
     missing = [
         name
@@ -127,12 +132,16 @@ def parse_sheet_rows(rows: Sequence[Sequence[str]]) -> dict[int, DayEntry]:
         show = True if show_col is None else _parse_show_cell(_get_cell(row, show_col))
         selection = _get_cell(row, selection_col)
         person = _get_cell(row, person_col)
+        tasting_notes = (
+            _get_cell(row, tasting_notes_col).replace("\r\n", "\n").replace("\r", "\n")
+        )
 
         entries[day] = DayEntry(
             day=day,
             show=show,
             selection=selection,
             person=person,
+            tasting_notes=tasting_notes,
         )
 
     return entries

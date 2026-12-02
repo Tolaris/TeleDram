@@ -12,6 +12,7 @@ from teledram.telegram import (
     TelegramClient,
     format_log_message,
     format_selection_message,
+    format_tasting_notes_message,
     format_unspoilered_log_message,
 )
 
@@ -25,6 +26,14 @@ def test_format_selection_message_escapes_html_preserves_markdown_chars() -> Non
     assert msg == (
         "Selection for day 5: "
         "<tg-spoiler>Maker's Mark 12-Year-Old (55.4%) &amp; &lt;Reserve&gt;!, by Zoë</tg-spoiler>!"
+    )
+
+
+def test_format_tasting_notes_message_wraps_multiline_spoiler_and_escapes_html() -> None:
+    msg = format_tasting_notes_message("Colour: Gold & amber.\r\nNose: Smoke <peat> & oak.")
+    assert msg == (
+        "Tasting notes: "
+        "<tg-spoiler>Colour: Gold &amp; amber.\nNose: Smoke &lt;peat&gt; &amp; oak.</tg-spoiler>"
     )
 
 

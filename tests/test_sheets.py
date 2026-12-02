@@ -143,3 +143,14 @@ def test_fetch_sheet_entries_redacts_bearer_token_on_http_error() -> None:
     assert secret_token not in str(exc_info.value)
     assert "<REDACTED>" in str(exc_info.value)
     assert exc_info.value.__cause__ is None
+
+
+def test_parse_sheet_rows_reads_optional_tasting_notes() -> None:
+    rows = [
+        ["Show?", "Day", "Selection", "Person", "Tasting Notes"],
+        ["yes", "1", "Talisker 10", "Zoë", "Colour: Gold.\r\nNose: Smoke.\nPalate: Pepper."],
+        ["yes", "2", "Ardbeg 10", "Mango"],
+    ]
+    entries = parse_sheet_rows(rows)
+    assert entries[1].tasting_notes == "Colour: Gold.\nNose: Smoke.\nPalate: Pepper."
+    assert entries[2].tasting_notes == ""

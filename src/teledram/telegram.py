@@ -30,6 +30,13 @@ def format_selection_message(day: int, selection: str, person: str) -> str:
     )
 
 
+def format_tasting_notes_message(tasting_notes: str) -> str:
+    """Format the tasting notes message with Telegram HTML spoiler tags."""
+    normalized = tasting_notes.replace("\r\n", "\n").replace("\r", "\n").strip()
+    clean_notes = html.escape(normalized, quote=False)
+    return f"Tasting notes: <tg-spoiler>{clean_notes}</tg-spoiler>"
+
+
 def format_log_message(day: int, selection: str, person: str) -> str:
     """Format the compact daily log message (`Day N: ||$SELECTION, by $PERSON||`)."""
     clean_selection = html.escape(selection.strip(), quote=False)

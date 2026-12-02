@@ -4,11 +4,13 @@ Deterministic December whisky advent bot for Telegram, deployed on **Google Clou
 
 Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleDram:
 
-1. Reads the day's whisky selection and selector from a Google Sheet (respecting the `Show?` posting gate).
+1. Reads the day's whisky selection, selector, and optional tasting notes from a Google Sheet (respecting the `Show?` posting gate).
 2. Posts the reveal message to a Telegram channel or supergroup (optionally a specific **Topic**) with spoiler tags:
    > Selection for day $NUMBER: ||$SELECTION, by $PERSON||!
-3. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required).
-4. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default), and automatically edits the previous day's log entry (looked up via Cloud Logging) to remove its spoiler tag:
+3. If `Tasting Notes` is populated for that day, sends a second message in the same chat/Topic with spoiler tags:
+   > Tasting notes: ||$TASTING_NOTES||
+4. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required).
+5. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default), and automatically edits the previous day's log entry (looked up via Cloud Logging) to remove its spoiler tag:
    > Day 1: ||$SELECTION, by $PERSON|| → edited the next day to `Day 1: $SELECTION, by $PERSON`
 
 No AI, no always-on server, no exported Google Service Account JSON keys, and no hardcoded spreadsheet IDs in the repository.
@@ -19,10 +21,10 @@ No AI, no always-on server, no exported Google Service Account JSON keys, and no
 
 Both the **`Day Test`** (test) and **`Day`** (prod) tabs use header-matched columns:
 
-| `Show?` | `Day` | `Selection` | `Person` |
-| :--- | :--- | :--- | :--- |
-| `yes` | `1` | `Test Whiskey Day 1` | `Zoë` |
-| `yes` | `2` | `Test Whiskey Day 2` | `Mango` |
+| `Show?` | `Day` | `Selection` | `Person` | `Tasting Notes` *(optional)* |
+| :--- | :--- | :--- | :--- | :--- |
+| `yes` | `1` | `Test Whiskey Day 1` | `Zoë` | `Colour: ...` / `Nose: ...` / `Palate: ...` / `Finish: ...` |
+| `yes` | `2` | `Test Whiskey Day 2` | `Mango` | `Colour: ...` / `Nose: ...` / `Palate: ...` / `Finish: ...` |
 
 - **`Show?` posting gate:** Only rows with `Show?` set to `yes` (or `true`/`y`/`1`) are posted. Any other value (e.g., `no` or blank) logs a clean skip and exits `0`.
 
