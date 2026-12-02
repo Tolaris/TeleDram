@@ -37,6 +37,11 @@ def format_log_message(day: int, selection: str, person: str) -> str:
     return f"Day {day}: <tg-spoiler>{clean_selection}, by {clean_person}</tg-spoiler>"
 
 
+def format_unspoilered_log_message(day: int, selection: str, person: str) -> str:
+    """Format the un-spoilered daily log message (`Day N: $SELECTION, by $PERSON`)."""
+    return f"Day {day}: {selection.strip()}, by {person.strip()}"
+
+
 class TelegramClient:
     """Minimal outbound-only client for the Telegram Bot HTTP API."""
 
@@ -76,25 +81,13 @@ class TelegramClient:
             redacted = redacted.replace(encoded, "<REDACTED>")
         return redacted
 
-    def send_message(
+    def _post_api(
         self,
-        chat_id: str,
-        text: str,
-        *,
-        parse_mode: str | None = None,
-        message_thread_id: int | None = None,
-    ) -> int:
-        """Send a single message to a Telegram channel/chat (or topic) and return its message_id."""
-        url = f"{self._api_base}/bot{self._bot_token}/sendMessage"
-        payload: dict[str, object] = {
-            "chat_id": chat_id,
-            "text": text,
-            "link_preview_options": {"is_disabled": True},
-        }
-        if parse_mode is not None:
-            payload["parse_mode"] = parse_mode
-        if message_thread_id is not None:
-            payload["message_thread_id"] = message_thread_id
+        method: str,
+        payload: dict[str, object],
+    ) -> tuple[int, dict[str, object], str]:
+        """POST a Telegram Bot API method with retries and token redaction."""
+        url = f"{self._api_base}/bot{self._bot_token}/{method}"
 
         for attempt in range(1, self._max_attempts + 1):
             try:
@@ -104,12 +97,12 @@ class TelegramClient:
                     time.sleep(0.5 * attempt)
                     continue
                 raise TelegramAPIError(
-                    f"Network error calling Telegram sendMessage after {self._max_attempts} "
+                    f"Network error calling Telegram {method} after {self._max_attempts} "
                     f"attempts: {self._redact(str(exc))}"
                 ) from None
             except httpx.HTTPError as exc:
                 raise TelegramAPIError(
-                    f"HTTP error calling Telegram sendMessage: {self._redact(str(exc))}"
+                    f"HTTP error calling Telegram {method}: {self._redact(str(exc))}"
                 ) from None
 
             if response.status_code == 429 and attempt < self._max_attempts:
@@ -134,16 +127,73 @@ class TelegramClient:
                     f"Telegram API returned non-JSON response (HTTP {response.status_code})."
                 ) from None
 
-            if response.status_code >= 400 or not body.get("ok"):
-                description = body.get("description", response.text)
+            if not isinstance(body, dict):
                 raise TelegramAPIError(
-                    f"Telegram API error (HTTP {response.status_code}): "
-                    f"{self._redact(str(description))}"
+                    f"Telegram API returned unexpected JSON body (HTTP {response.status_code})."
                 )
+            return response.status_code, body, response.text
 
-            message_id = body.get("result", {}).get("message_id")
-            if not isinstance(message_id, int):
-                raise TelegramAPIError("Telegram API response missing integer result.message_id.")
-            return message_id
+        raise TelegramAPIError(f"Telegram {method} exhausted retry attempts.")
 
-        raise TelegramAPIError("Telegram sendMessage exhausted retry attempts.")
+    def send_message(
+        self,
+        chat_id: str,
+        text: str,
+        *,
+        parse_mode: str | None = None,
+        message_thread_id: int | None = None,
+    ) -> int:
+        """Send a single message to a Telegram channel/chat (or topic) and return its message_id."""
+        payload: dict[str, object] = {
+            "chat_id": chat_id,
+            "text": text,
+            "link_preview_options": {"is_disabled": True},
+        }
+        if parse_mode is not None:
+            payload["parse_mode"] = parse_mode
+        if message_thread_id is not None:
+            payload["message_thread_id"] = message_thread_id
+
+        status_code, body, raw_text = self._post_api("sendMessage", payload)
+
+        if status_code >= 400 or not body.get("ok"):
+            description = body.get("description", raw_text)
+            raise TelegramAPIError(
+                f"Telegram API error (HTTP {status_code}): {self._redact(str(description))}"
+            )
+
+        result = body.get("result")
+        message_id = result.get("message_id") if isinstance(result, dict) else None
+        if not isinstance(message_id, int):
+            raise TelegramAPIError("Telegram API response missing integer result.message_id.")
+        return message_id
+
+    def edit_message_text(
+        self,
+        chat_id: str,
+        message_id: int,
+        text: str,
+        *,
+        parse_mode: str | None = None,
+    ) -> bool:
+        """Edit an existing bot message. Returns False if already unchanged, True if edited."""
+        payload: dict[str, object] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "link_preview_options": {"is_disabled": True},
+        }
+        if parse_mode is not None:
+            payload["parse_mode"] = parse_mode
+
+        status_code, body, raw_text = self._post_api("editMessageText", payload)
+
+        if status_code >= 400 or not body.get("ok"):
+            description = str(body.get("description", raw_text))
+            if "message is not modified" in description.lower():
+                return False
+            raise TelegramAPIError(
+                f"Telegram API error (HTTP {status_code}): {self._redact(description)}"
+            )
+
+        return True

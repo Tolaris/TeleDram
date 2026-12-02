@@ -12,6 +12,7 @@ from teledram.telegram import (
     TelegramClient,
     format_log_message,
     format_selection_message,
+    format_unspoilered_log_message,
 )
 
 
@@ -133,3 +134,71 @@ def test_send_message_includes_thread_id_when_set() -> None:
             "link_preview_options": {"is_disabled": True},
         }
     ]
+
+
+def test_format_unspoilered_log_message() -> None:
+    msg = format_unspoilered_log_message(1, "Maker's Mark & <Reserve>", "Zoë")
+    assert msg == "Day 1: Maker's Mark & <Reserve>, by Zoë"
+
+
+def test_edit_message_text_posts_expected_payload() -> None:
+    requests_seen: list[tuple[str, dict[str, object]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests_seen.append((request.url.path, json.loads(request.content.decode("utf-8"))))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with TelegramClient("999:secret-token", http_client=http_client) as tg:
+        edited = tg.edit_message_text("-100123", 42, "Day 1: Ardbeg 10, by Zoë")
+
+    assert edited is True
+    assert requests_seen == [
+        (
+            "/bot999:secret-token/editMessageText",
+            {
+                "chat_id": "-100123",
+                "message_id": 42,
+                "text": "Day 1: Ardbeg 10, by Zoë",
+                "link_preview_options": {"is_disabled": True},
+            },
+        )
+    ]
+
+
+def test_edit_message_text_returns_false_when_not_modified() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "ok": False,
+                "error_code": 400,
+                "description": (
+                    "Bad Request: message is not modified: "
+                    "specified new message content is exactly the same"
+                ),
+            },
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with TelegramClient("999:secret-token", http_client=http_client) as tg:
+        edited = tg.edit_message_text("-100123", 42, "Day 1: Ardbeg 10, by Zoë")
+
+    assert edited is False
+
+
+def test_edit_message_text_raises_on_other_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "ok": False,
+                "error_code": 400,
+                "description": "Bad Request: message to edit not found",
+            },
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with TelegramClient("999:secret-token", http_client=http_client) as tg:
+        with pytest.raises(TelegramAPIError, match="message to edit not found"):
+            tg.edit_message_text("-100123", 42, "Day 1: Ardbeg 10, by Zoë")

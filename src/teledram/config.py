@@ -46,6 +46,7 @@ class Config:
     thread_id: int | None = None
     log_channel_id: str | None = None
     log_thread_id: int | None = None
+    gcp_project_id: str | None = None
     fact_seed: str = DEFAULT_FACT_SEED
     test_date: date | None = None
     dry_run: bool = False
@@ -256,6 +257,13 @@ def load_config(
                 "is required unless running with --dry-run."
             )
 
+    gcp_project_id = (
+        env_map.get("GCP_PROJECT_ID", "").strip()
+        or env_map.get("GOOGLE_CLOUD_PROJECT", "").strip()
+        or env_map.get("PROJECT_ID", "").strip()
+        or None
+    )
+
     fact_seed = (
         fact_seed_override
         if fact_seed_override is not None
@@ -271,6 +279,7 @@ def load_config(
         thread_id=thread_id,
         log_channel_id=log_channel_id,
         log_thread_id=log_thread_id,
+        gcp_project_id=gcp_project_id,
         fact_seed=fact_seed,
         test_date=test_date,
         dry_run=dry_run,

@@ -8,8 +8,8 @@ Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleD
 2. Posts the reveal message to a Telegram channel or supergroup (optionally a specific **Topic**) with spoiler tags:
    > Selection for day $NUMBER: ||$SELECTION, by $PERSON||!
 3. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required).
-4. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default):
-   > Day 1: ||$SELECTION, by $PERSON||
+4. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default), and automatically edits the previous day's log entry (looked up via Cloud Logging) to remove its spoiler tag:
+   > Day 1: ||$SELECTION, by $PERSON|| → edited the next day to `Day 1: $SELECTION, by $PERSON`
 
 No AI, no always-on server, no exported Google Service Account JSON keys, and no hardcoded spreadsheet IDs in the repository.
 

@@ -276,3 +276,188 @@ def test_run_dry_run_includes_log_preview_when_configured(
     assert logged["log_channel_id"] == "-100prod"
     assert logged["log_thread_id"] == 300
     assert logged["log_message_html"] == "Day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>"
+
+
+def test_run_unspoilers_previous_day_log_before_posting_today() -> None:
+    from teledram.cloudlog import PreviousLogRecord
+
+    calls: list[tuple[str, dict[str, object]]] = []
+    counter = {"id": 200}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        payload = json.loads(request.content.decode("utf-8"))
+        calls.append((method, payload))
+        counter["id"] += 1
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": counter["id"]}})
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
+        2: DayEntry(day=2, show=True, selection="Ardbeg Uigeadail", person="Mango"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 2, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: TelegramClient(
+            "123:token", http_client=httpx.Client(transport=httpx.MockTransport(handler))
+        ),
+        previous_log_finder=lambda cfg, tdate: PreviousLogRecord(
+            day=1, target_date=date(2026, 12, 1), message_id=150
+        ),
+    )
+
+    assert exit_code == 0
+    assert [method for method, _ in calls] == [
+        "sendMessage",
+        "sendMessage",
+        "editMessageText",
+        "sendMessage",
+    ]
+    assert calls[2][1] == {
+        "chat_id": "-100prod",
+        "message_id": 150,
+        "text": "Day 1: Talisker 10, by Zoë",
+        "link_preview_options": {"is_disabled": True},
+    }
+    assert calls[3][1] == {
+        "chat_id": "-100prod",
+        "text": "Day 2: <tg-spoiler>Ardbeg Uigeadail, by Mango</tg-spoiler>",
+        "parse_mode": "HTML",
+        "message_thread_id": 300,
+        "link_preview_options": {"is_disabled": True},
+    }
+
+
+def test_run_skips_unspoiler_when_previous_log_not_found_and_still_posts_today() -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+    counter = {"id": 200}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        calls.append((method, json.loads(request.content.decode("utf-8"))))
+        counter["id"] += 1
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": counter["id"]}})
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+    )
+    entries = {
+        2: DayEntry(day=2, show=True, selection="Ardbeg Uigeadail", person="Mango"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 2, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: TelegramClient(
+            "123:token", http_client=httpx.Client(transport=httpx.MockTransport(handler))
+        ),
+        previous_log_finder=lambda cfg, tdate: None,
+    )
+
+    assert exit_code == 0
+    assert [method for method, _ in calls] == ["sendMessage", "sendMessage", "sendMessage"]
+    assert calls[2][1]["text"] == "Day 2: <tg-spoiler>Ardbeg Uigeadail, by Mango</tg-spoiler>"
+
+
+def test_run_continues_posting_today_if_unspoiler_edit_fails() -> None:
+    from teledram.cloudlog import PreviousLogRecord
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        calls.append(method)
+        if method == "editMessageText":
+            return httpx.Response(
+                400,
+                json={"ok": False, "description": "Bad Request: message to edit not found"},
+            )
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 301}})
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
+        2: DayEntry(day=2, show=True, selection="Ardbeg Uigeadail", person="Mango"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 2, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: TelegramClient(
+            "123:token", http_client=httpx.Client(transport=httpx.MockTransport(handler))
+        ),
+        previous_log_finder=lambda cfg, tdate: PreviousLogRecord(
+            day=1, target_date=date(2026, 12, 1), message_id=150
+        ),
+    )
+
+    assert exit_code == 0
+    assert calls == ["sendMessage", "sendMessage", "editMessageText", "sendMessage"]
+
+
+def test_run_dry_run_previews_previous_day_unspoiler(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from teledram.cloudlog import PreviousLogRecord
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token=None,
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+        test_date=date(2026, 12, 2),
+        dry_run=True,
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
+        2: DayEntry(day=2, show=True, selection="Ardbeg Uigeadail", person="Mango"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 2, 15, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        previous_log_finder=lambda cfg, tdate: PreviousLogRecord(
+            day=1, target_date=date(2026, 12, 1), message_id=150
+        ),
+    )
+
+    assert exit_code == 0
+    logged = json.loads(capsys.readouterr().out.strip())
+    assert logged["previous_log_day"] == 1
+    assert logged["previous_log_message_id"] == 150
+    assert logged["previous_log_unspoilered_text"] == "Day 1: Talisker 10, by Zoë"

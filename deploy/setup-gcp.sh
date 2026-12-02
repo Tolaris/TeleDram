@@ -71,6 +71,7 @@ gcloud services enable \
   cloudscheduler.googleapis.com \
   secretmanager.googleapis.com \
   sheets.googleapis.com \
+  logging.googleapis.com \
   cloudbuild.googleapis.com \
   artifactregistry.googleapis.com
 
@@ -105,9 +106,16 @@ gcloud secrets add-iam-policy-binding "${SECRET_NAME}" \
   --member="serviceAccount:${RUNNER_SA_EMAIL}" \
   --role="roles/secretmanager.secretAccessor" >/dev/null
 
+echo "==> Granting '${RUNNER_SA_EMAIL}' Cloud Logging read access for previous log lookup"
+gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+  --member="serviceAccount:${RUNNER_SA_EMAIL}" \
+  --role="roles/logging.viewer" \
+  --condition=None >/dev/null
+
 ENV_VARS_FILE="$(mktemp)"
 chmod 600 "${ENV_VARS_FILE}"
 {
+  printf 'GCP_PROJECT_ID: %s\n' "$(yaml_quote "${PROJECT_ID}")"
   printf 'TELEDRAM_ENV: %s\n' "$(yaml_quote "${TELEDRAM_ENV}")"
   printf 'GOOGLE_SHEET_ID: %s\n' "$(yaml_quote "${GOOGLE_SHEET_ID}")"
   printf 'TELEGRAM_CHANNEL_ID: %s\n' "$(yaml_quote "${TELEGRAM_CHANNEL_ID}")"

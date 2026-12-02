@@ -118,12 +118,12 @@ sequenceDiagram
 2. **Message 2 — Whisky Fact (plain text):**
    Sent immediately after Message 1 to the same `chat_id` (and `message_thread_id` if configured), with `link_preview_options={"is_disabled": True}`.
 
-3. **Message 3 — Optional Compact Daily Log (`parse_mode="HTML"`):**
-   When configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), posts a concise running index line to a dedicated log topic or channel:
+3. **Message 3 — Optional Compact Daily Log (`parse_mode="HTML"`) & Previous-Day Un-spoilering:**
+   When configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), TeleDram first queries Google Cloud Logging (`entries:list`, via `roles/logging.viewer`) for the most recent earlier December log entry's `log_message_id` and edits it via Telegram `editMessageText` to remove the spoiler tag (`Day {prev_day}: {selection}, by {person}`). If no prior entry is found or editing fails, it logs a clean skip and continues. It then posts today's spoiler-protected log line:
    ```html
    Day {day}: <tg-spoiler>{html.escape(selection, quote=False)}, by {html.escape(person, quote=False)}</tg-spoiler>
    ```
-   `test` runs are strictly isolated and never write to the production log target.
+   `test` runs are strictly isolated and never write to (or edit) the production log target.
 
 ### 3.4 Bundled 100 Whisky Facts & Deterministic Non-Repeating Selection
 
