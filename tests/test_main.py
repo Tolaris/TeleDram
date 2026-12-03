@@ -779,8 +779,9 @@ def test_run_christmas_day_unspoilers_day_24_and_posts_farewell() -> None:
     assert calls[3][1] == {
         "chat_id": "-100prod",
         "text": (
-            "Merry Christmas! It has been a pleasure to serve you. "
-            "I hope to see you next year!"
+            "Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, "
+            "in fact. The last spoilers are lifted and the advent calendar is complete. "
+            "Here's to guid company, fine whisky, and auld lang syne — see you next December!"
         ),
         "message_thread_id": 100,
         "link_preview_options": {"is_disabled": True},
@@ -835,9 +836,10 @@ def test_run_christmas_day_dry_run_previews_unspoilers_and_farewell(
     logged = json.loads(capsys.readouterr().out.strip())
     assert logged["dry_run"] is True
     assert logged["target_date"] == "2026-12-25"
-    assert (
-        logged["christmas_message"]
-        == "Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!"
+    assert logged["christmas_message"] == (
+        "Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, "
+        "in fact. The last spoilers are lifted and the advent calendar is complete. "
+        "Here's to guid company, fine whisky, and auld lang syne — see you next December!"
     )
     assert logged["previous_main_day"] == 24
     assert logged["previous_selection_message_id"] == 2401

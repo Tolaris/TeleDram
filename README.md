@@ -16,7 +16,7 @@ Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleD
    > Day 1: ||$SELECTION, by $PERSON|| → edited the next day to `Day 1: $SELECTION, by $PERSON`
 
 On **December 25 at 21:00 `Europe/London`**, TeleDram runs one final time to remove all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts:
-> Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!
+> Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, in fact. The last spoilers are lifted and the advent calendar is complete. Here's to guid company, fine whisky, and auld lang syne — see you next December!
 
 No AI, no always-on server, no exported Google Service Account JSON keys, and no hardcoded spreadsheet IDs in the repository.
 

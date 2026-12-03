@@ -164,9 +164,10 @@ def test_format_unspoilered_tasting_notes_message() -> None:
 
 
 def test_christmas_farewell_message_text() -> None:
-    assert (
-        CHRISTMAS_FAREWELL_MESSAGE
-        == "Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!"
+    assert CHRISTMAS_FAREWELL_MESSAGE == (
+        "Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, "
+        "in fact. The last spoilers are lifted and the advent calendar is complete. "
+        "Here's to guid company, fine whisky, and auld lang syne — see you next December!"
     )
 
 

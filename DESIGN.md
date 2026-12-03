@@ -17,7 +17,7 @@
 4. On days 2–24, queries Cloud Logging for the preceding day's spoilered main-topic messages (selection reveal and optional tasting notes) and edits them via `editMessageText` to remove their spoilers before posting today's messages.
 5. Posts **Message 1** (the spoiler-wrapped whisky reveal), optional **Message 2** (spoiler-wrapped tasting notes), and **Message 3** (deterministic whisky fact) to the target Telegram broadcast channel or supergroup (and optional Forum **Topic** via `message_thread_id`).
 6. Optionally un-spoilers the preceding day's compact log entry and posts today's compact daily log entry to a dedicated log channel/topic (`prod` runs only unless a test log target is explicitly configured).
-7. On **December 25**, removes all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts `"Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!"` to the main topic.
+7. On **December 25**, removes all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts `"Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, in fact. The last spoilers are lifted and the advent calendar is complete. Here's to guid company, fine whisky, and auld lang syne — see you next December!"` to the main topic.
 8. Emits structured JSON logs to Cloud Logging, exits `0`, and scales immediately back to zero.
 
 ```mermaid
@@ -141,7 +141,7 @@ sequenceDiagram
 5. **December 25 — Final Un-spoiler & Christmas Farewell:**
    On December 25, TeleDram removes all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts the plain-text farewell to the main topic:
    ```text
-   Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!
+   Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, in fact. The last spoilers are lifted and the advent calendar is complete. Here's to guid company, fine whisky, and auld lang syne — see you next December!
    ```
 
 ### 3.4 Bundled 100 Whisky Facts & Deterministic Non-Repeating Selection

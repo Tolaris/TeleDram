@@ -11,7 +11,9 @@ import httpx
 TELEGRAM_API_BASE = "https://api.telegram.org"
 
 CHRISTMAS_FAREWELL_MESSAGE = (
-    "Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!"
+    "Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, "
+    "in fact. The last spoilers are lifted and the advent calendar is complete. "
+    "Here's to guid company, fine whisky, and auld lang syne — see you next December!"
 )
 
 
