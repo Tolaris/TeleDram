@@ -33,10 +33,10 @@ Usage:
 
 Examples:
   # Using a Telegram Message Link (auto-detects chat ID and message ID):
-  ./deploy/unspoiler.sh "https://t.me/c/1234567890/137/420"
+  ./deploy/unspoiler.sh "https://t.me/c/1234567890/100/420"
 
   # Pipe directly from clipboard after Telegram "Copy Text":
-  wl-paste | ./deploy/unspoiler.sh "https://t.me/c/1234567890/137/420"
+  wl-paste | ./deploy/unspoiler.sh "https://t.me/c/1234567890/100/420"
   xclip -o -selection clipboard | ./deploy/unspoiler.sh 420
   pbpaste | ./deploy/unspoiler.sh 420
 

@@ -213,7 +213,7 @@ def test_find_previous_main_messages_returns_selection_and_tasting_notes() -> No
                         "jsonPayload": {
                             "message": "Posted whisky tasting notes message.",
                             "target_date": "2026-12-02",
-                            "thread_id": 311,
+                            "thread_id": 200,
                             "message_1_id": 901,
                             "tasting_notes_message_id": 902,
                         }
@@ -375,7 +375,7 @@ def test_find_main_messages_for_date_finds_exact_day_1() -> None:
                         "jsonPayload": {
                             "message": "Posted whisky selection message.",
                             "target_date": "2026-12-02",
-                            "thread_id": 137,
+                            "thread_id": 100,
                             "message_1_id": 201,
                         }
                     },
@@ -383,7 +383,7 @@ def test_find_main_messages_for_date_finds_exact_day_1() -> None:
                         "jsonPayload": {
                             "message": "Posted whisky selection message.",
                             "target_date": "2026-12-01",
-                            "thread_id": 137,
+                            "thread_id": 100,
                             "message_1_id": 101,
                         }
                     },
@@ -397,7 +397,7 @@ def test_find_main_messages_for_date_finds_exact_day_1() -> None:
         env="prod",
         target_date=date(2026, 12, 1),
         channel_id="-100prod",
-        thread_id=137,
+        thread_id=100,
         http_client=client,
         access_token="tok",
     )
@@ -425,7 +425,7 @@ def test_find_log_message_for_date_finds_exact_day_1() -> None:
                     {
                         "jsonPayload": {
                             "target_date": "2026-12-01",
-                            "log_thread_id": 372,
+                            "log_thread_id": 300,
                             "log_message_id": 105,
                         }
                     },
@@ -439,7 +439,7 @@ def test_find_log_message_for_date_finds_exact_day_1() -> None:
         env="prod",
         target_date=date(2026, 12, 1),
         log_channel_id="-100prod",
-        log_thread_id=372,
+        log_thread_id=300,
         http_client=client,
         access_token="tok",
     )

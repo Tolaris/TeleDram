@@ -659,7 +659,7 @@ def test_run_continues_unspoilering_tasting_notes_and_posting_if_selection_edit_
         sheet_tab="Day Test",
         bot_token="123:token",
         channel_id="-100test",
-        thread_id=311,
+        thread_id=200,
     )
     entries = {
         2: DayEntry(
@@ -897,9 +897,9 @@ def test_run_unspoiler_day_1_edits_without_sending_new_messages() -> None:
         sheet_tab="Day",
         bot_token="123:token",
         channel_id="-100prod",
-        thread_id=137,
+        thread_id=100,
         log_channel_id="-100prod",
-        log_thread_id=372,
+        log_thread_id=300,
         unspoiler_day=date(2026, 12, 1),
     )
     entries = {
@@ -962,9 +962,9 @@ def test_run_unspoiler_day_dry_run_previews_edits(
         sheet_tab="Day",
         bot_token=None,
         channel_id="-100prod",
-        thread_id=137,
+        thread_id=100,
         log_channel_id="-100prod",
-        log_thread_id=372,
+        log_thread_id=300,
         unspoiler_day=date(2026, 12, 1),
         dry_run=True,
     )
