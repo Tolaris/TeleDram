@@ -1,4 +1,4 @@
-"""Google Cloud Logging lookup for finding TeleDram's previous log message ID."""
+"""Google Cloud Logging lookups for finding TeleDram's previous spoilered message IDs."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from google.auth.transport.requests import Request
 LOGGING_READ_SCOPE = "https://www.googleapis.com/auth/logging.read"
 LOGGING_API_URL = "https://logging.googleapis.com/v2/entries:list"
 POSTED_LOG_EVENT_MESSAGE = "Posted whisky log message."
+POSTED_SELECTION_EVENT_MESSAGE = "Posted whisky selection message."
+POSTED_TASTING_NOTES_EVENT_MESSAGE = "Posted whisky tasting notes message."
 
 _PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9:._-]+$")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
@@ -29,6 +31,14 @@ class PreviousLogRecord:
     day: int
     target_date: date
     message_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousMainMessagesRecord:
+    day: int
+    target_date: date
+    selection_message_id: int | None
+    tasting_notes_message_id: int | None = None
 
 
 def _redact_token(text: str, token: str) -> str:
@@ -108,21 +118,97 @@ def _extract_previous_log_record(
     return None
 
 
-def find_previous_log_message(
+def _extract_previous_main_messages_record(
+    entries: list[dict[str, object]],
+    *,
+    target_date: date,
+    thread_id: int | None,
+) -> PreviousMainMessagesRecord | None:
+    """Return the most recent earlier December day's main-topic spoilered message IDs."""
+    chosen_date: date | None = None
+    selection_msg_id: int | None = None
+    tasting_notes_msg_id: int | None = None
+
+    for entry in entries:
+        payload = entry.get("jsonPayload")
+        if not isinstance(payload, dict):
+            continue
+
+        msg_type = payload.get("message")
+        if msg_type not in {POSTED_SELECTION_EVENT_MESSAGE, POSTED_TASTING_NOTES_EVENT_MESSAGE}:
+            continue
+
+        entry_thread = _parse_int_field(payload.get("thread_id"))
+        if entry_thread != thread_id:
+            continue
+
+        raw_date = payload.get("target_date")
+        if not isinstance(raw_date, str):
+            continue
+        match = _ISO_DATE_RE.fullmatch(raw_date.strip())
+        if not match:
+            continue
+
+        year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
+        if year != target_date.year or month != 12 or not (1 <= day < target_date.day):
+            continue
+        entry_date = date(year, month, day)
+
+        if msg_type == POSTED_SELECTION_EVENT_MESSAGE:
+            msg_id = _parse_int_field(payload.get("message_1_id"))
+            if msg_id is None or msg_id <= 0:
+                continue
+            if chosen_date is None:
+                chosen_date = entry_date
+            elif entry_date != chosen_date:
+                continue
+            if selection_msg_id is None:
+                selection_msg_id = msg_id
+        else:
+            tn_id = _parse_int_field(payload.get("tasting_notes_message_id"))
+            if tn_id is None or tn_id <= 0:
+                continue
+            parent_sel_id = _parse_int_field(payload.get("message_1_id"))
+            if parent_sel_id is not None and parent_sel_id <= 0:
+                parent_sel_id = None
+            if chosen_date is None:
+                chosen_date = entry_date
+            elif entry_date != chosen_date:
+                continue
+            if (
+                selection_msg_id is not None
+                and parent_sel_id is not None
+                and parent_sel_id != selection_msg_id
+            ):
+                continue
+            if tasting_notes_msg_id is None:
+                tasting_notes_msg_id = tn_id
+            if selection_msg_id is None and parent_sel_id is not None:
+                selection_msg_id = parent_sel_id
+
+        if selection_msg_id is not None and tasting_notes_msg_id is not None:
+            break
+
+    if chosen_date is None:
+        return None
+
+    return PreviousMainMessagesRecord(
+        day=chosen_date.day,
+        target_date=chosen_date,
+        selection_message_id=selection_msg_id,
+        tasting_notes_message_id=tasting_notes_msg_id,
+    )
+
+
+def _query_cloud_log_entries(
     *,
     project_id: str | None,
-    env: str,
-    target_date: date,
-    log_channel_id: str,
-    log_thread_id: int | None,
+    filter_expr: str,
     http_client: httpx.Client | None = None,
     access_token: str | None = None,
     max_attempts: int = 3,
-) -> PreviousLogRecord | None:
-    """Query Cloud Logging for the most recent earlier December log message ID."""
-    if target_date.day <= 1:
-        return None
-
+) -> list[dict[str, object]]:
+    """Execute a Cloud Logging entries:list query and return raw log entry dicts."""
     detected_project: str | None = None
     if access_token is not None:
         token = access_token
@@ -131,25 +217,15 @@ def find_previous_log_message(
 
     resolved_project = (project_id or detected_project or "").strip()
     if not resolved_project:
-        return None
+        return []
     if not _PROJECT_ID_RE.fullmatch(resolved_project):
         raise CloudLogError(f"Invalid GCP project ID {resolved_project!r}.")
 
-    filter_parts = [
-        'resource.type="cloud_run_job"',
-        f'jsonPayload.message="{_escape_filter_value(POSTED_LOG_EVENT_MESSAGE)}"',
-        f'jsonPayload.env="{_escape_filter_value(env)}"',
-        f'jsonPayload.log_channel_id="{_escape_filter_value(log_channel_id)}"',
-        f'timestamp>="{target_date.year:04d}-11-01T00:00:00Z"',
-    ]
-    if log_thread_id is not None:
-        filter_parts.append(f"jsonPayload.log_thread_id={log_thread_id}")
-
     request_body = {
         "resourceNames": [f"projects/{resolved_project}"],
-        "filter": " AND ".join(filter_parts),
+        "filter": filter_expr,
         "orderBy": "timestamp desc",
-        "pageSize": 50,
+        "pageSize": 100,
     }
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -197,14 +273,92 @@ def find_previous_log_message(
 
             raw_entries = payload.get("entries", [])
             if not isinstance(raw_entries, list):
-                return None
-            return _extract_previous_log_record(
-                raw_entries,
-                target_date=target_date,
-                log_thread_id=log_thread_id,
-            )
+                return []
+            return raw_entries
 
         raise CloudLogError("Cloud Logging entries:list exhausted retry attempts.")
     finally:
         if owns_client:
             client.close()
+
+
+def find_previous_log_message(
+    *,
+    project_id: str | None,
+    env: str,
+    target_date: date,
+    log_channel_id: str,
+    log_thread_id: int | None,
+    http_client: httpx.Client | None = None,
+    access_token: str | None = None,
+    max_attempts: int = 3,
+) -> PreviousLogRecord | None:
+    """Query Cloud Logging for the most recent earlier December log message ID."""
+    if target_date.day <= 1:
+        return None
+
+    filter_parts = [
+        'resource.type="cloud_run_job"',
+        f'jsonPayload.message="{_escape_filter_value(POSTED_LOG_EVENT_MESSAGE)}"',
+        f'jsonPayload.env="{_escape_filter_value(env)}"',
+        f'jsonPayload.log_channel_id="{_escape_filter_value(log_channel_id)}"',
+        f'timestamp>="{target_date.year:04d}-11-01T00:00:00Z"',
+    ]
+    if log_thread_id is not None:
+        filter_parts.append(f"jsonPayload.log_thread_id={log_thread_id}")
+
+    raw_entries = _query_cloud_log_entries(
+        project_id=project_id,
+        filter_expr=" AND ".join(filter_parts),
+        http_client=http_client,
+        access_token=access_token,
+        max_attempts=max_attempts,
+    )
+    return _extract_previous_log_record(
+        raw_entries,
+        target_date=target_date,
+        log_thread_id=log_thread_id,
+    )
+
+
+def find_previous_main_messages(
+    *,
+    project_id: str | None,
+    env: str,
+    target_date: date,
+    channel_id: str,
+    thread_id: int | None,
+    http_client: httpx.Client | None = None,
+    access_token: str | None = None,
+    max_attempts: int = 3,
+) -> PreviousMainMessagesRecord | None:
+    """Query Cloud Logging for the most recent earlier December day's main-topic message IDs."""
+    if target_date.day <= 1:
+        return None
+
+    msg_filter = (
+        f'(jsonPayload.message="{_escape_filter_value(POSTED_SELECTION_EVENT_MESSAGE)}" '
+        f'OR jsonPayload.message="{_escape_filter_value(POSTED_TASTING_NOTES_EVENT_MESSAGE)}")'
+    )
+    filter_parts = [
+        'resource.type="cloud_run_job"',
+        msg_filter,
+        f'jsonPayload.env="{_escape_filter_value(env)}"',
+        f'jsonPayload.channel_id="{_escape_filter_value(channel_id)}"',
+        f'timestamp>="{target_date.year:04d}-11-01T00:00:00Z"',
+    ]
+    if thread_id is not None:
+        filter_parts.append(f"jsonPayload.thread_id={thread_id}")
+
+    raw_entries = _query_cloud_log_entries(
+        project_id=project_id,
+        filter_expr=" AND ".join(filter_parts),
+        http_client=http_client,
+        access_token=access_token,
+        max_attempts=max_attempts,
+    )
+    return _extract_previous_main_messages_record(
+        raw_entries,
+        target_date=target_date,
+        thread_id=thread_id,
+    )

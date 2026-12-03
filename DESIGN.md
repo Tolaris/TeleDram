@@ -3,7 +3,7 @@
 **Status:** Implemented & Verified — synced with [Tolaris/TeleDram](https://github.com/Tolaris/TeleDram) (`8eb4c99`)  
 **License:** GNU General Public License v3.0 (`LICENSE`)  
 **Deployment Target:** Google Cloud Platform (Cloud Run Jobs + Cloud Scheduler, `europe-west2`)  
-**Target Schedule:** December 1–24, 21:00 `Europe/London`
+**Target Schedule:** December 1–25, 21:00 `Europe/London` (Dec 1–24 advent reveals + Dec 25 final un-spoiler & Christmas farewell)
 
 ---
 
@@ -11,17 +11,18 @@
 
 **TeleDram** is a lightweight, fully deterministic, stateless batch job (no AI, no database, no always-on server). Each evening from December 1 through December 24 at `21:00 Europe/London`, **Cloud Scheduler** triggers a **Cloud Run Job** that:
 
-1. Resolves the target date in `Europe/London` (verifying Dec 1–24 unless overridden via `TELEDRAM_TEST_DATE`).
+1. Resolves the target date in `Europe/London` (verifying Dec 1–25 unless overridden via `TELEDRAM_TEST_DATE`).
 2. Reads the active tab (`"Day Test"` in `test`, `"Day"` in `prod`) of the Google Sheet via the Google Sheets API v4 using the Cloud Run Job's attached GCP Service Account (zero exported JSON key files; `GOOGLE_SHEET_ID` is always injected at runtime and never committed to Git).
 3. Looks up today's row and checks the **`Show?` posting gate** (exits `0` cleanly without posting if disabled).
-4. Posts **Message 1** (the spoiler-wrapped whisky reveal) to the target Telegram broadcast channel or supergroup (and optional Forum **Topic** via `message_thread_id`).
-5. Deterministically selects an unrepeated whisky fact from the bundled 100-fact dataset and immediately posts **Message 2** to the same chat/topic.
-6. Optionally posts **Message 3** (a compact daily log entry) to a dedicated log channel/topic (`prod` runs only unless a test log target is explicitly configured).
-7. Emits structured JSON logs to Cloud Logging, exits `0`, and scales immediately back to zero.
+4. On days 2–24, queries Cloud Logging for the preceding day's spoilered main-topic messages (selection reveal and optional tasting notes) and edits them via `editMessageText` to remove their spoilers before posting today's messages.
+5. Posts **Message 1** (the spoiler-wrapped whisky reveal), optional **Message 2** (spoiler-wrapped tasting notes), and **Message 3** (deterministic whisky fact) to the target Telegram broadcast channel or supergroup (and optional Forum **Topic** via `message_thread_id`).
+6. Optionally un-spoilers the preceding day's compact log entry and posts today's compact daily log entry to a dedicated log channel/topic (`prod` runs only unless a test log target is explicitly configured).
+7. On **December 25**, removes all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts `"Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!"` to the main topic.
+8. Emits structured JSON logs to Cloud Logging, exits `0`, and scales immediately back to zero.
 
 ```mermaid
 flowchart LR
-    CS["Cloud Scheduler (0 21 1-24 12 * Europe/London)"] -->|"OAuth trigger (run.invoker)"| CRJ["Cloud Run Job (TeleDram Container)"]
+    CS["Cloud Scheduler (0 21 1-25 12 * Europe/London)"] -->|"OAuth trigger (run.invoker)"| CRJ["Cloud Run Job (TeleDram Container)"]
     SM["Secret Manager (teledram-bot-token)"] -->|"Mounted env var"| CRJ
     CRJ -->|"ADC + spreadsheets.readonly"| GS["Google Sheets API (Day Test / Day tab)"]
     CRJ -->|"importlib.resources"| FD["Bundled 100 Whisky Facts (facts.json)"]
@@ -125,12 +126,23 @@ sequenceDiagram
 3. **Message 3 — Whisky Fact (plain text):**
    Sent immediately after Tasting Notes (or Message 1 if no tasting notes are present) to the same `chat_id` (and `message_thread_id` if configured), with `link_preview_options={"is_disabled": True}`.
 
-4. **Log Topic — Optional Compact Daily Log (`parse_mode="HTML"`) & Previous-Day Un-spoilering:**
-   When configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), TeleDram first queries Google Cloud Logging (`entries:list`, via `roles/logging.viewer`) for the most recent earlier December log entry's `log_message_id` and edits it via Telegram `editMessageText` to remove the spoiler tag (`Day {prev_day}: {selection}, by {person}`). If no prior entry is found or editing fails, it logs a clean skip and continues. It then posts today's spoiler-protected log line:
+4. **Previous-Day Un-spoilering (All Spoilered Messages) & Compact Daily Log (`parse_mode="HTML"`):**
+   On days 2–25, TeleDram queries Google Cloud Logging (`entries:list`, via `roles/logging.viewer`) for the most recent earlier December day's spoilered message IDs — both in the main topic (`Posted whisky selection message.` and optional `Posted whisky tasting notes message.`) and, when configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), in the log topic (`Posted whisky log message.`). It edits each found message via Telegram `editMessageText` to remove its spoiler tag:
+   - Reveal: `Selection for day {prev_day}: {selection}, by {person}!`
+   - Tasting notes (if posted): `Tasting notes:\n{tasting_notes}`
+   - Compact log (if configured): `Day {prev_day}: {selection}, by {person}`
+
+   If no prior entry is found or an edit fails, it logs a clean skip/warning and continues. On days 1–24 when the log topic is configured, it then posts today's spoiler-protected log line:
    ```html
    Day {day}: <tg-spoiler>{html.escape(selection, quote=False)}, by {html.escape(person, quote=False)}</tg-spoiler>
    ```
-   `test` runs are strictly isolated and never write to (or edit) the production log target.
+   `test` runs are strictly isolated and never write to (or edit) production topics.
+
+5. **December 25 — Final Un-spoiler & Christmas Farewell:**
+   On December 25, TeleDram removes all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts the plain-text farewell to the main topic:
+   ```text
+   Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!
+   ```
 
 ### 3.4 Bundled 100 Whisky Facts & Deterministic Non-Repeating Selection
 
@@ -142,7 +154,7 @@ sequenceDiagram
 ### 3.5 Security Hardening
 
 - **Secret Redaction:** `Config.bot_token` uses `field(repr=False)` and `TelegramClient.__repr__` omits credentials. Both `TelegramClient._redact` and top-level `main._redact_secrets` scrub raw and URL-encoded bot tokens from any exception or unexpected error log; `sheets._redact_token` scrubs OAuth2 Bearer tokens; wrapped exceptions use `from None` to avoid leaking raw tracebacks containing secrets.
-- **Input Validation:** Strict regex validation on `GOOGLE_SHEET_ID` (`^[A-Za-z0-9_-]+$`), positive-integer validation on all `*_THREAD_ID` values, strict `Dec 1`–`Dec 24` range validation on `TELEDRAM_TEST_DATE`, and newline rejection in `deploy/setup-gcp.sh` YAML quoting.
+- **Input Validation:** Strict regex validation on `GOOGLE_SHEET_ID` (`^[A-Za-z0-9_-]+$`), positive-integer validation on all `*_THREAD_ID` values, strict `Dec 1`–`Dec 25` range validation on `TELEDRAM_TEST_DATE`, and newline rejection in `deploy/setup-gcp.sh` YAML quoting.
 - **Safe Secret Handling in Deployment & Setup:** `deploy/setup-gcp.sh` writes non-secret env vars to a temporary `chmod 600` YAML file (`--env-vars-file`, cleaned up via `trap EXIT`) rather than passing values on the command line, skips adding duplicate Secret Manager versions unless `ROTATE_SECRET=true`, and `README.md` uses `read -rsp` + `curl -K -` (stdin) and `chmod 600 .env` so tokens never hit shell history or `ps`.
 
 ---
@@ -221,7 +233,7 @@ TeleDram/
 | **Scheduler Service Account** | `teledram-scheduler@<PROJECT>.iam.gserviceaccount.com` | Used by Cloud Scheduler; `roles/run.invoker` on `teledram` Cloud Run Job only |
 | **Secret Manager Secret** | `teledram-bot-token` | Stores `TELEGRAM_BOT_TOKEN` (new versions added only when `ROTATE_SECRET=true`) |
 | **Cloud Run Job** | `teledram` (`europe-west2`, 512 MiB RAM, 1 vCPU, `--max-retries 0`, `--task-timeout 60s`) | Executes one daily posting run and exits |
-| **Cloud Scheduler Job** | `teledram-daily` (`0 21 1-24 12 *`, `Europe/London`, `--max-retry-attempts 0`) | Triggers the Cloud Run Job API nightly Dec 1–24 |
+| **Cloud Scheduler Job** | `teledram-daily` (`0 21 1-25 12 *`, `Europe/London`, `--max-retry-attempts 0`) | Triggers the Cloud Run Job API nightly Dec 1–25 |
 
 ### 6.2 Deploying with `.env` + `deploy/setup-gcp.sh`
 

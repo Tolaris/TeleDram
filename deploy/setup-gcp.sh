@@ -163,11 +163,11 @@ gcloud run jobs add-iam-policy-binding "${JOB_NAME}" \
 
 JOB_RUN_URI="https://${REGION}-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/${PROJECT_ID}/jobs/${JOB_NAME}:run"
 
-echo "==> Creating or updating Cloud Scheduler job '${SCHEDULER_NAME}' (21:00 Europe/London, Dec 1-24)"
+echo "==> Creating or updating Cloud Scheduler job '${SCHEDULER_NAME}' (21:00 Europe/London, Dec 1-25)"
 if gcloud scheduler jobs describe "${SCHEDULER_NAME}" --location "${REGION}" >/dev/null 2>&1; then
   gcloud scheduler jobs update http "${SCHEDULER_NAME}" \
     --location "${REGION}" \
-    --schedule "0 21 1-24 12 *" \
+    --schedule "0 21 1-25 12 *" \
     --time-zone "Europe/London" \
     --uri "${JOB_RUN_URI}" \
     --http-method POST \
@@ -176,7 +176,7 @@ if gcloud scheduler jobs describe "${SCHEDULER_NAME}" --location "${REGION}" >/d
 else
   gcloud scheduler jobs create http "${SCHEDULER_NAME}" \
     --location "${REGION}" \
-    --schedule "0 21 1-24 12 *" \
+    --schedule "0 21 1-25 12 *" \
     --time-zone "Europe/London" \
     --uri "${JOB_RUN_URI}" \
     --http-method POST \

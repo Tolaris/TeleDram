@@ -7,21 +7,40 @@ import json
 import os
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from urllib.parse import quote
 
-from teledram.cloudlog import CloudLogError, PreviousLogRecord, find_previous_log_message
+from teledram.cloudlog import (
+    CloudLogError,
+    PreviousLogRecord,
+    PreviousMainMessagesRecord,
+    find_previous_log_message,
+    find_previous_main_messages,
+)
 from teledram.config import LONDON_TZ, Config, ConfigError, load_config
 from teledram.facts import select_fact
 from teledram.sheets import DayEntry, SheetError, fetch_sheet_entries, get_entry_for_day
 from teledram.telegram import (
+    CHRISTMAS_FAREWELL_MESSAGE,
     TelegramAPIError,
     TelegramClient,
     format_log_message,
     format_selection_message,
     format_tasting_notes_message,
     format_unspoilered_log_message,
+    format_unspoilered_selection_message,
+    format_unspoilered_tasting_notes_message,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousMainEdits:
+    day: int
+    selection_message_id: int | None = None
+    selection_text: str | None = None
+    tasting_notes_message_id: int | None = None
+    tasting_notes_text: str | None = None
 
 
 def log_event(severity: str, message: str, **fields: object) -> None:
@@ -78,7 +97,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--test-date",
         default=None,
-        help="Simulate a specific December day right now (e.g. '12 Dec', '2026-12-12', or '12').",
+        help=(
+            "Simulate a specific December day (1-25) right now "
+            "(e.g. '12 Dec', '25 Dec', '2026-12-12', or '12')."
+        ),
     )
     parser.add_argument(
         "--fact-seed",
@@ -95,20 +117,132 @@ def build_parser() -> argparse.ArgumentParser:
         "--all-days",
         action="store_true",
         default=False,
-        help="Preview all 24 December days (requires --dry-run).",
+        help="Preview all 24 December days plus Christmas Day (requires --dry-run).",
     )
     return parser
 
 
 def _resolve_target_date(config: Config, now: datetime) -> tuple[date | None, bool]:
-    """Return (target_date, is_test_mode). Returns (None, False) if outside Dec 1-24."""
+    """Return (target_date, is_test_mode). Returns (None, False) if outside Dec 1-25."""
     if config.test_date is not None:
         return config.test_date, True
 
     london_today = now.astimezone(LONDON_TZ).date()
-    if london_today.month == 12 and 1 <= london_today.day <= 24:
+    if london_today.month == 12 and 1 <= london_today.day <= 25:
         return london_today, False
     return None, False
+
+
+def _resolve_previous_main_edits(
+    *,
+    config: Config,
+    target_date: date,
+    is_test_mode: bool,
+    entries: dict[int, DayEntry],
+    previous_main_finder: Callable[[Config, date], PreviousMainMessagesRecord | None],
+) -> PreviousMainEdits | None:
+    """Find the previous day's main-topic message IDs and build their un-spoilered text."""
+    if config.channel_id is None or target_date.day <= 1:
+        return None
+
+    try:
+        prev_record = previous_main_finder(config, target_date)
+    except CloudLogError as exc:
+        log_event(
+            "WARNING",
+            "Failed to query Cloud Logging for previous whisky messages; skipping unspoiler.",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            channel_id=config.channel_id,
+            thread_id=config.thread_id,
+            error=str(exc),
+        )
+        return None
+
+    if prev_record is None:
+        log_event(
+            "INFO",
+            "No previous whisky main messages found to unspoiler; skipping.",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            channel_id=config.channel_id,
+            thread_id=config.thread_id,
+        )
+        return None
+
+    prev_entry = entries.get(prev_record.day)
+    if prev_entry is None:
+        log_event(
+            "WARNING",
+            "Previous day entry missing in sheet; skipping main unspoiler.",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            channel_id=config.channel_id,
+            thread_id=config.thread_id,
+            previous_day=prev_record.day,
+            previous_selection_message_id=prev_record.selection_message_id,
+            previous_tasting_notes_message_id=prev_record.tasting_notes_message_id,
+        )
+        return None
+
+    sel_msg_id: int | None = None
+    sel_text: str | None = None
+    if prev_record.selection_message_id is not None:
+        if prev_entry.selection and prev_entry.person:
+            sel_msg_id = prev_record.selection_message_id
+            sel_text = format_unspoilered_selection_message(
+                prev_record.day, prev_entry.selection, prev_entry.person
+            )
+        else:
+            log_event(
+                "WARNING",
+                "Previous day entry incomplete in sheet; skipping selection unspoiler.",
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                previous_day=prev_record.day,
+                previous_selection_message_id=prev_record.selection_message_id,
+            )
+
+    tn_msg_id: int | None = None
+    tn_text: str | None = None
+    if prev_record.tasting_notes_message_id is not None:
+        if prev_entry.tasting_notes:
+            tn_msg_id = prev_record.tasting_notes_message_id
+            tn_text = format_unspoilered_tasting_notes_message(prev_entry.tasting_notes)
+        else:
+            log_event(
+                "WARNING",
+                "Previous day tasting notes missing in sheet; skipping tasting notes unspoiler.",
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                previous_day=prev_record.day,
+                previous_tasting_notes_message_id=prev_record.tasting_notes_message_id,
+            )
+
+    if sel_msg_id is None and tn_msg_id is None:
+        return None
+
+    return PreviousMainEdits(
+        day=prev_record.day,
+        selection_message_id=sel_msg_id,
+        selection_text=sel_text,
+        tasting_notes_message_id=tn_msg_id,
+        tasting_notes_text=tn_text,
+    )
 
 
 def _resolve_previous_log_edit(
@@ -174,6 +308,195 @@ def _resolve_previous_log_edit(
     return prev_record, unspoilered
 
 
+def _apply_previous_main_unspoilers(
+    *,
+    telegram: TelegramClient,
+    config: Config,
+    target_date: date,
+    is_test_mode: bool,
+    entries: dict[int, DayEntry],
+    previous_main_finder: Callable[[Config, date], PreviousMainMessagesRecord | None],
+) -> None:
+    """Edit the previous day's main-topic spoilered messages to remove their spoilers."""
+    if config.channel_id is None:
+        return
+
+    prev_edits = _resolve_previous_main_edits(
+        config=config,
+        target_date=target_date,
+        is_test_mode=is_test_mode,
+        entries=entries,
+        previous_main_finder=previous_main_finder,
+    )
+    if prev_edits is None:
+        return
+
+    if prev_edits.selection_message_id is not None and prev_edits.selection_text is not None:
+        try:
+            edited = telegram.edit_message_text(
+                config.channel_id,
+                prev_edits.selection_message_id,
+                prev_edits.selection_text,
+            )
+        except TelegramAPIError as exc:
+            log_event(
+                "WARNING",
+                "Failed to unspoiler previous whisky selection message; continuing.",
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                previous_day=prev_edits.day,
+                previous_selection_message_id=prev_edits.selection_message_id,
+                error=str(exc),
+            )
+        else:
+            log_event(
+                "INFO",
+                (
+                    "Unspoilered previous whisky selection message."
+                    if edited
+                    else "Previous whisky selection message was already unspoilered."
+                ),
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                previous_day=prev_edits.day,
+                previous_selection_message_id=prev_edits.selection_message_id,
+                edited=edited,
+            )
+
+    if (
+        prev_edits.tasting_notes_message_id is not None
+        and prev_edits.tasting_notes_text is not None
+    ):
+        try:
+            edited = telegram.edit_message_text(
+                config.channel_id,
+                prev_edits.tasting_notes_message_id,
+                prev_edits.tasting_notes_text,
+            )
+        except TelegramAPIError as exc:
+            log_event(
+                "WARNING",
+                "Failed to unspoiler previous whisky tasting notes message; continuing.",
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                previous_day=prev_edits.day,
+                previous_tasting_notes_message_id=prev_edits.tasting_notes_message_id,
+                error=str(exc),
+            )
+        else:
+            log_event(
+                "INFO",
+                (
+                    "Unspoilered previous whisky tasting notes message."
+                    if edited
+                    else "Previous whisky tasting notes message was already unspoilered."
+                ),
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                previous_day=prev_edits.day,
+                previous_tasting_notes_message_id=prev_edits.tasting_notes_message_id,
+                edited=edited,
+            )
+
+
+def _apply_previous_log_unspoiler(
+    *,
+    telegram: TelegramClient,
+    config: Config,
+    target_date: date,
+    is_test_mode: bool,
+    entries: dict[int, DayEntry],
+    previous_log_finder: Callable[[Config, date], PreviousLogRecord | None],
+) -> None:
+    """Edit the previous day's compact log message to remove its spoiler."""
+    if config.log_channel_id is None:
+        return
+
+    prev_edit = _resolve_previous_log_edit(
+        config=config,
+        target_date=target_date,
+        is_test_mode=is_test_mode,
+        entries=entries,
+        previous_log_finder=previous_log_finder,
+    )
+    if prev_edit is None:
+        return
+
+    prev_record, unspoilered_text = prev_edit
+    try:
+        edited = telegram.edit_message_text(
+            config.log_channel_id,
+            prev_record.message_id,
+            unspoilered_text,
+        )
+    except TelegramAPIError as exc:
+        log_event(
+            "WARNING",
+            "Failed to unspoiler previous whisky log message; continuing.",
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            log_channel_id=config.log_channel_id,
+            log_thread_id=config.log_thread_id,
+            previous_day=prev_record.day,
+            previous_log_message_id=prev_record.message_id,
+            error=str(exc),
+        )
+    else:
+        log_event(
+            "INFO",
+            (
+                "Unspoilered previous whisky log message."
+                if edited
+                else "Previous whisky log message was already unspoilered."
+            ),
+            env=config.env,
+            tab=config.sheet_tab,
+            target_date=target_date.isoformat(),
+            test_mode=is_test_mode,
+            log_channel_id=config.log_channel_id,
+            log_thread_id=config.log_thread_id,
+            previous_day=prev_record.day,
+            previous_log_message_id=prev_record.message_id,
+            edited=edited,
+        )
+
+
+def _add_previous_main_edits_to_dry_run(
+    dry_run_fields: dict[str, object],
+    prev_edits: PreviousMainEdits | None,
+) -> None:
+    if prev_edits is None:
+        return
+    dry_run_fields["previous_main_day"] = prev_edits.day
+    if prev_edits.selection_message_id is not None and prev_edits.selection_text is not None:
+        dry_run_fields["previous_selection_message_id"] = prev_edits.selection_message_id
+        dry_run_fields["previous_selection_unspoilered_text"] = prev_edits.selection_text
+    if (
+        prev_edits.tasting_notes_message_id is not None
+        and prev_edits.tasting_notes_text is not None
+    ):
+        dry_run_fields["previous_tasting_notes_message_id"] = prev_edits.tasting_notes_message_id
+        dry_run_fields["previous_tasting_notes_unspoilered_text"] = prev_edits.tasting_notes_text
+
+
 def run(
     config: Config,
     *,
@@ -181,6 +504,7 @@ def run(
     sheet_fetcher: Callable[[str, str], dict[int, DayEntry]] | None = None,
     telegram_client_factory: Callable[[str], TelegramClient] | None = None,
     previous_log_finder: Callable[[Config, date], PreviousLogRecord | None] | None = None,
+    previous_main_finder: Callable[[Config, date], PreviousMainMessagesRecord | None] | None = None,
 ) -> int:
     """Execute one TeleDram run and return process exit code."""
     london_now = (now or datetime.now(tz=LONDON_TZ)).astimezone(LONDON_TZ)
@@ -192,6 +516,15 @@ def run(
             target_date=tdate,
             log_channel_id=cfg.log_channel_id or "",
             log_thread_id=cfg.log_thread_id,
+        )
+    )
+    find_prev_main_fn = previous_main_finder or (
+        lambda cfg, tdate: find_previous_main_messages(
+            project_id=cfg.gcp_project_id,
+            env=cfg.env,
+            target_date=tdate,
+            channel_id=cfg.channel_id or "",
+            thread_id=cfg.thread_id,
         )
     )
 
@@ -242,13 +575,21 @@ def run(
                     day, entry.selection, entry.person
                 )
             log_event("INFO", "Dry-run preview", **preview_fields)
+        log_event(
+            "INFO",
+            "Dry-run preview",
+            env=config.env,
+            tab=config.sheet_tab,
+            date=f"{preview_year:04d}-12-25",
+            christmas_message=CHRISTMAS_FAREWELL_MESSAGE,
+        )
         return 0
 
     target_date, is_test_mode = _resolve_target_date(config, london_now)
     if target_date is None:
         log_event(
             "INFO",
-            "Skipping execution: current Europe/London date is outside December 1-24.",
+            "Skipping execution: current Europe/London date is outside December 1-25.",
             env=config.env,
             tab=config.sheet_tab,
             london_date=london_now.date().isoformat(),
@@ -258,6 +599,86 @@ def run(
         return 0
 
     entries = fetch_fn(config.sheet_id, config.sheet_tab)
+    log_enabled = config.log_channel_id is not None or config.log_thread_id is not None
+
+    if target_date.day == 25:
+        if config.dry_run:
+            dry_run_fields: dict[str, object] = {
+                "env": config.env,
+                "tab": config.sheet_tab,
+                "target_date": target_date.isoformat(),
+                "test_mode": is_test_mode,
+                "dry_run": True,
+                "channel_id": config.channel_id,
+                "thread_id": config.thread_id,
+                "christmas_message": CHRISTMAS_FAREWELL_MESSAGE,
+            }
+            prev_main_edits = _resolve_previous_main_edits(
+                config=config,
+                target_date=target_date,
+                is_test_mode=is_test_mode,
+                entries=entries,
+                previous_main_finder=find_prev_main_fn,
+            )
+            _add_previous_main_edits_to_dry_run(dry_run_fields, prev_main_edits)
+            if log_enabled:
+                dry_run_fields["log_channel_id"] = config.log_channel_id
+                dry_run_fields["log_thread_id"] = config.log_thread_id
+                prev_log_edit = _resolve_previous_log_edit(
+                    config=config,
+                    target_date=target_date,
+                    is_test_mode=is_test_mode,
+                    entries=entries,
+                    previous_log_finder=find_prev_log_fn,
+                )
+                if prev_log_edit is not None:
+                    prev_record, unspoilered_text = prev_log_edit
+                    dry_run_fields["previous_log_day"] = prev_record.day
+                    dry_run_fields["previous_log_message_id"] = prev_record.message_id
+                    dry_run_fields["previous_log_unspoilered_text"] = unspoilered_text
+            log_event("INFO", "Dry run complete (no messages sent to Telegram).", **dry_run_fields)
+            return 0
+
+        assert config.bot_token is not None
+        assert config.channel_id is not None
+
+        client_factory = telegram_client_factory or (lambda token: TelegramClient(token))
+        with client_factory(config.bot_token) as telegram:
+            _apply_previous_main_unspoilers(
+                telegram=telegram,
+                config=config,
+                target_date=target_date,
+                is_test_mode=is_test_mode,
+                entries=entries,
+                previous_main_finder=find_prev_main_fn,
+            )
+            if log_enabled and config.log_channel_id is not None:
+                _apply_previous_log_unspoiler(
+                    telegram=telegram,
+                    config=config,
+                    target_date=target_date,
+                    is_test_mode=is_test_mode,
+                    entries=entries,
+                    previous_log_finder=find_prev_log_fn,
+                )
+            christmas_msg_id = telegram.send_message(
+                config.channel_id,
+                CHRISTMAS_FAREWELL_MESSAGE,
+                message_thread_id=config.thread_id,
+            )
+            log_event(
+                "INFO",
+                "Posted Christmas farewell message.",
+                env=config.env,
+                tab=config.sheet_tab,
+                target_date=target_date.isoformat(),
+                test_mode=is_test_mode,
+                channel_id=config.channel_id,
+                thread_id=config.thread_id,
+                christmas_message_id=christmas_msg_id,
+            )
+        return 0
+
     entry = get_entry_for_day(entries, target_date.day)
 
     if not entry.show:
@@ -278,7 +699,6 @@ def run(
         format_tasting_notes_message(entry.tasting_notes) if entry.tasting_notes else None
     )
     fact = select_fact(year=target_date.year, day=target_date.day, seed=config.fact_seed)
-    log_enabled = config.log_channel_id is not None or config.log_thread_id is not None
     log_html = (
         format_log_message(target_date.day, entry.selection, entry.person)
         if log_enabled
@@ -286,7 +706,7 @@ def run(
     )
 
     if config.dry_run:
-        dry_run_fields: dict[str, object] = {
+        dry_run_fields = {
             "env": config.env,
             "tab": config.sheet_tab,
             "target_date": target_date.isoformat(),
@@ -300,6 +720,14 @@ def run(
         }
         if tasting_notes_html is not None:
             dry_run_fields["tasting_notes_html"] = tasting_notes_html
+        prev_main_edits = _resolve_previous_main_edits(
+            config=config,
+            target_date=target_date,
+            is_test_mode=is_test_mode,
+            entries=entries,
+            previous_main_finder=find_prev_main_fn,
+        )
+        _add_previous_main_edits_to_dry_run(dry_run_fields, prev_main_edits)
         if log_html is not None:
             dry_run_fields["log_channel_id"] = config.log_channel_id
             dry_run_fields["log_thread_id"] = config.log_thread_id
@@ -324,6 +752,15 @@ def run(
 
     client_factory = telegram_client_factory or (lambda token: TelegramClient(token))
     with client_factory(config.bot_token) as telegram:
+        _apply_previous_main_unspoilers(
+            telegram=telegram,
+            config=config,
+            target_date=target_date,
+            is_test_mode=is_test_mode,
+            entries=entries,
+            previous_main_finder=find_prev_main_fn,
+        )
+
         msg1_id = telegram.send_message(
             config.channel_id,
             reveal_html,
@@ -384,53 +821,14 @@ def run(
         )
 
         if log_html is not None and config.log_channel_id is not None:
-            prev_edit = _resolve_previous_log_edit(
+            _apply_previous_log_unspoiler(
+                telegram=telegram,
                 config=config,
                 target_date=target_date,
                 is_test_mode=is_test_mode,
                 entries=entries,
                 previous_log_finder=find_prev_log_fn,
             )
-            if prev_edit is not None:
-                prev_record, unspoilered_text = prev_edit
-                try:
-                    edited = telegram.edit_message_text(
-                        config.log_channel_id,
-                        prev_record.message_id,
-                        unspoilered_text,
-                    )
-                except TelegramAPIError as exc:
-                    log_event(
-                        "WARNING",
-                        "Failed to unspoiler previous whisky log message; continuing.",
-                        env=config.env,
-                        tab=config.sheet_tab,
-                        target_date=target_date.isoformat(),
-                        test_mode=is_test_mode,
-                        log_channel_id=config.log_channel_id,
-                        log_thread_id=config.log_thread_id,
-                        previous_day=prev_record.day,
-                        previous_log_message_id=prev_record.message_id,
-                        error=str(exc),
-                    )
-                else:
-                    log_event(
-                        "INFO",
-                        (
-                            "Unspoilered previous whisky log message."
-                            if edited
-                            else "Previous whisky log message was already unspoilered."
-                        ),
-                        env=config.env,
-                        tab=config.sheet_tab,
-                        target_date=target_date.isoformat(),
-                        test_mode=is_test_mode,
-                        log_channel_id=config.log_channel_id,
-                        log_thread_id=config.log_thread_id,
-                        previous_day=prev_record.day,
-                        previous_log_message_id=prev_record.message_id,
-                        edited=edited,
-                    )
 
             log_msg_id = telegram.send_message(
                 config.log_channel_id,

@@ -8,12 +8,15 @@ import httpx
 import pytest
 
 from teledram.telegram import (
+    CHRISTMAS_FAREWELL_MESSAGE,
     TelegramAPIError,
     TelegramClient,
     format_log_message,
     format_selection_message,
     format_tasting_notes_message,
     format_unspoilered_log_message,
+    format_unspoilered_selection_message,
+    format_unspoilered_tasting_notes_message,
 )
 
 
@@ -148,6 +151,23 @@ def test_send_message_includes_thread_id_when_set() -> None:
 def test_format_unspoilered_log_message() -> None:
     msg = format_unspoilered_log_message(1, "Maker's Mark & <Reserve>", "Zoë")
     assert msg == "Day 1: Maker's Mark & <Reserve>, by Zoë"
+
+
+def test_format_unspoilered_selection_message() -> None:
+    msg = format_unspoilered_selection_message(2, "Maker's Mark & <Reserve>", "Zoë")
+    assert msg == "Selection for day 2: Maker's Mark & <Reserve>, by Zoë!"
+
+
+def test_format_unspoilered_tasting_notes_message() -> None:
+    msg = format_unspoilered_tasting_notes_message("Colour: Gold & amber.\r\nNose: Smoke <peat>.")
+    assert msg == "Tasting notes:\nColour: Gold & amber.\nNose: Smoke <peat>."
+
+
+def test_christmas_farewell_message_text() -> None:
+    assert (
+        CHRISTMAS_FAREWELL_MESSAGE
+        == "Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!"
+    )
 
 
 def test_edit_message_text_posts_expected_payload() -> None:

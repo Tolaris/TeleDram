@@ -8,7 +8,13 @@ from datetime import date
 import httpx
 import pytest
 
-from teledram.cloudlog import CloudLogError, PreviousLogRecord, find_previous_log_message
+from teledram.cloudlog import (
+    CloudLogError,
+    PreviousLogRecord,
+    PreviousMainMessagesRecord,
+    find_previous_log_message,
+    find_previous_main_messages,
+)
 
 
 def test_find_previous_log_message_returns_none_on_day_1() -> None:
@@ -159,3 +165,196 @@ def test_find_previous_log_message_handles_403_and_redacts_token() -> None:
 
     assert secret_token not in str(exc_info.value)
     assert "<REDACTED>" in str(exc_info.value)
+
+
+def test_find_previous_main_messages_returns_none_on_day_1() -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json={"entries": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = find_previous_main_messages(
+        project_id="my-project",
+        env="prod",
+        target_date=date(2026, 12, 1),
+        channel_id="-100prod",
+        thread_id=100,
+        http_client=client,
+        access_token="tok",
+    )
+
+    assert result is None
+    assert called is False
+
+
+def test_find_previous_main_messages_returns_selection_and_tasting_notes() -> None:
+    seen_body: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_body.update(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "entries": [
+                    # Same day: must be ignored
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky selection message.",
+                            "target_date": "2026-12-03",
+                            "thread_id": 100,
+                            "message_1_id": 301,
+                        }
+                    },
+                    # Different thread: must be ignored
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky tasting notes message.",
+                            "target_date": "2026-12-02",
+                            "thread_id": 311,
+                            "message_1_id": 901,
+                            "tasting_notes_message_id": 902,
+                        }
+                    },
+                    # Previous day tasting notes (posted right after selection)
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky tasting notes message.",
+                            "target_date": "2026-12-02",
+                            "thread_id": 100.0,
+                            "message_1_id": 201.0,
+                            "tasting_notes_message_id": 202.0,
+                        }
+                    },
+                    # Previous day selection
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky selection message.",
+                            "target_date": "2026-12-02",
+                            "thread_id": 100,
+                            "message_1_id": 201,
+                        }
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = find_previous_main_messages(
+        project_id="my-project",
+        env="prod",
+        target_date=date(2026, 12, 3),
+        channel_id="-100prod",
+        thread_id=100,
+        http_client=client,
+        access_token="tok",
+    )
+
+    assert 'jsonPayload.env="prod"' in str(seen_body["filter"])
+    assert 'jsonPayload.channel_id="-100prod"' in str(seen_body["filter"])
+    assert "jsonPayload.thread_id=100" in str(seen_body["filter"])
+    assert "Posted whisky selection message." in str(seen_body["filter"])
+    assert "Posted whisky tasting notes message." in str(seen_body["filter"])
+    assert result == PreviousMainMessagesRecord(
+        day=2,
+        target_date=date(2026, 12, 2),
+        selection_message_id=201,
+        tasting_notes_message_id=202,
+    )
+
+
+def test_find_previous_main_messages_does_not_mix_older_days_or_older_runs() -> None:
+    def handler_no_notes_on_latest_day(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "entries": [
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky selection message.",
+                            "target_date": "2026-12-02",
+                            "thread_id": 100,
+                            "message_1_id": 210,
+                        }
+                    },
+                    # Older run on day 2 with different message_1_id: must not be mixed in
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky tasting notes message.",
+                            "target_date": "2026-12-02",
+                            "thread_id": 100,
+                            "message_1_id": 201,
+                            "tasting_notes_message_id": 202,
+                        }
+                    },
+                    # Older day 1 with tasting notes: must not be mixed in
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky tasting notes message.",
+                            "target_date": "2026-12-01",
+                            "thread_id": 100,
+                            "message_1_id": 101,
+                            "tasting_notes_message_id": 102,
+                        }
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler_no_notes_on_latest_day))
+    result = find_previous_main_messages(
+        project_id="my-project",
+        env="prod",
+        target_date=date(2026, 12, 3),
+        channel_id="-100prod",
+        thread_id=100,
+        http_client=client,
+        access_token="tok",
+    )
+
+    assert result == PreviousMainMessagesRecord(
+        day=2,
+        target_date=date(2026, 12, 2),
+        selection_message_id=210,
+        tasting_notes_message_id=None,
+    )
+
+
+def test_find_previous_main_messages_finds_day_24_on_christmas() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "entries": [
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky tasting notes message.",
+                            "target_date": "2026-12-24",
+                            "thread_id": 100,
+                            "message_1_id": 2401,
+                            "tasting_notes_message_id": 2402,
+                        }
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = find_previous_main_messages(
+        project_id="my-project",
+        env="prod",
+        target_date=date(2026, 12, 25),
+        channel_id="-100prod",
+        thread_id=100,
+        http_client=client,
+        access_token="tok",
+    )
+
+    assert result == PreviousMainMessagesRecord(
+        day=24,
+        target_date=date(2026, 12, 24),
+        selection_message_id=2401,
+        tasting_notes_message_id=2402,
+    )

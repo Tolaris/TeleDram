@@ -10,6 +10,10 @@ import httpx
 
 TELEGRAM_API_BASE = "https://api.telegram.org"
 
+CHRISTMAS_FAREWELL_MESSAGE = (
+    "Merry Christmas! It has been a pleasure to serve you. I hope to see you next year!"
+)
+
 
 class TelegramAPIError(RuntimeError):
     """Raised when the Telegram Bot API rejects or fails a sendMessage request."""
@@ -30,11 +34,22 @@ def format_selection_message(day: int, selection: str, person: str) -> str:
     )
 
 
+def format_unspoilered_selection_message(day: int, selection: str, person: str) -> str:
+    """Format the un-spoilered daily whisky reveal message."""
+    return f"Selection for day {day}: {selection.strip()}, by {person.strip()}!"
+
+
 def format_tasting_notes_message(tasting_notes: str) -> str:
     """Format the tasting notes message with Telegram HTML spoiler tags."""
     normalized = tasting_notes.replace("\r\n", "\n").replace("\r", "\n").strip()
     clean_notes = html.escape(normalized, quote=False)
     return f"Tasting notes:\n<tg-spoiler>{clean_notes}</tg-spoiler>"
+
+
+def format_unspoilered_tasting_notes_message(tasting_notes: str) -> str:
+    """Format the un-spoilered tasting notes message."""
+    normalized = tasting_notes.replace("\r\n", "\n").replace("\r", "\n").strip()
+    return f"Tasting notes:\n{normalized}"
 
 
 def format_log_message(day: int, selection: str, person: str) -> str:

@@ -118,9 +118,9 @@ def parse_test_date(raw: str, default_year: int) -> date:
             "Use formats like '12 Dec', 'Dec 12', '2026-12-12', or '12'."
         )
 
-    if month != 12 or not (1 <= day <= 24):
+    if month != 12 or not (1 <= day <= 25):
         raise ConfigError(
-            f"Test date must be between December 1 and December 24, got {raw!r} "
+            f"Test date must be between December 1 and December 25, got {raw!r} "
             f"(parsed as {year:04d}-{month:02d}-{day:02d})."
         )
 
