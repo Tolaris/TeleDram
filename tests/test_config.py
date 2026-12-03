@@ -232,3 +232,61 @@ def test_load_config_log_channel_and_thread_prod_vs_test() -> None:
     )
     assert cfg_separate_log.log_channel_id == "-100logchan"
     assert cfg_separate_log.log_thread_id is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1", date(2026, 12, 1)),
+        ("1 Dec", date(2026, 12, 1)),
+        ("24", date(2026, 12, 24)),
+        ("2026-12-01", date(2026, 12, 1)),
+    ],
+)
+def test_parse_unspoiler_day_valid(raw: str, expected: date) -> None:
+    from teledram.config import parse_unspoiler_day
+
+    assert parse_unspoiler_day(raw, default_year=2026) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "0", "25", "25 Dec", "2026-12-25", "12 Jan"])
+def test_parse_unspoiler_day_invalid(raw: str) -> None:
+    from teledram.config import parse_unspoiler_day
+
+    with pytest.raises(ConfigError):
+        parse_unspoiler_day(raw, default_year=2026)
+
+
+def test_load_config_unspoiler_day_and_conflicts() -> None:
+    now = datetime(2026, 12, 3, 15, 0, tzinfo=LONDON_TZ)
+    cfg = load_config(
+        environ={
+            "GOOGLE_SHEET_ID": "sheet-abc",
+            "TELEGRAM_BOT_TOKEN": "123:secret",
+            "TELEGRAM_CHANNEL_ID": "-100group",
+            "TELEDRAM_UNSPOILER_DAY": "1",
+        },
+        now=now,
+    )
+    assert cfg.unspoiler_day == date(2026, 12, 1)
+
+    with pytest.raises(ConfigError, match="--test-date"):
+        load_config(
+            environ={
+                "GOOGLE_SHEET_ID": "sheet-abc",
+                "TELEGRAM_BOT_TOKEN": "123:secret",
+                "TELEGRAM_CHANNEL_ID": "-100group",
+            },
+            test_date_override="3 Dec",
+            unspoiler_day_override="1",
+            now=now,
+        )
+
+    with pytest.raises(ConfigError, match="--all-days"):
+        load_config(
+            environ={"GOOGLE_SHEET_ID": "sheet-abc"},
+            unspoiler_day_override="1",
+            dry_run_override=True,
+            all_days=True,
+            now=now,
+        )

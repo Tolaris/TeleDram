@@ -358,3 +358,95 @@ def test_find_previous_main_messages_finds_day_24_on_christmas() -> None:
         selection_message_id=2401,
         tasting_notes_message_id=2402,
     )
+
+
+def test_find_main_messages_for_date_finds_exact_day_1() -> None:
+    from teledram.cloudlog import find_main_messages_for_date
+
+    seen_body: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_body.update(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "entries": [
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky selection message.",
+                            "target_date": "2026-12-02",
+                            "thread_id": 137,
+                            "message_1_id": 201,
+                        }
+                    },
+                    {
+                        "jsonPayload": {
+                            "message": "Posted whisky selection message.",
+                            "target_date": "2026-12-01",
+                            "thread_id": 137,
+                            "message_1_id": 101,
+                        }
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = find_main_messages_for_date(
+        project_id="my-project",
+        env="prod",
+        target_date=date(2026, 12, 1),
+        channel_id="-100prod",
+        thread_id=137,
+        http_client=client,
+        access_token="tok",
+    )
+
+    assert 'jsonPayload.target_date="2026-12-01"' in str(seen_body["filter"])
+    assert result == PreviousMainMessagesRecord(
+        day=1,
+        target_date=date(2026, 12, 1),
+        selection_message_id=101,
+        tasting_notes_message_id=None,
+    )
+
+
+def test_find_log_message_for_date_finds_exact_day_1() -> None:
+    from teledram.cloudlog import find_log_message_for_date
+
+    seen_body: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_body.update(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "entries": [
+                    {
+                        "jsonPayload": {
+                            "target_date": "2026-12-01",
+                            "log_thread_id": 372,
+                            "log_message_id": 105,
+                        }
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = find_log_message_for_date(
+        project_id="my-project",
+        env="prod",
+        target_date=date(2026, 12, 1),
+        log_channel_id="-100prod",
+        log_thread_id=372,
+        http_client=client,
+        access_token="tok",
+    )
+
+    assert 'jsonPayload.target_date="2026-12-01"' in str(seen_body["filter"])
+    assert result == PreviousLogRecord(
+        day=1,
+        target_date=date(2026, 12, 1),
+        message_id=105,
+    )

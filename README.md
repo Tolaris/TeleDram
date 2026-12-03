@@ -116,7 +116,30 @@ gcloud logging read \
 
 You can also trigger ad-hoc runs in the GCP Console under **Cloud Run → Jobs → `teledram` → Execute with overrides → Environment variables** (`TELEDRAM_ENV=test`, `TELEDRAM_TEST_DATE=12 Dec`).
 
-Supported `TELEDRAM_TEST_DATE` formats: `12 Dec`, `Dec 12`, `2026-12-12`, or `12`.
+Supported `TELEDRAM_TEST_DATE` formats: `12 Dec`, `Dec 12`, `2026-12-12`, or `12` (Dec 1–25).
+
+### Manually Un-spoiler a Specific Day or Arbitrary Message
+
+To remove spoilers from all messages posted for a specific December day (`1`–`24`) without posting any new messages (reads text from the sheet and looks up message IDs in Cloud Logging):
+
+```bash
+# On Cloud Run Jobs (prod Day 1):
+gcloud run jobs execute teledram \
+  --region europe-west2 \
+  --update-env-vars "TELEDRAM_ENV=prod,TELEDRAM_UNSPOILER_DAY=1" \
+  --wait
+
+# Or locally via the CLI (add --dry-run to preview first):
+teledram --env prod --unspoiler-day 1
+```
+
+To remove spoilers from **any arbitrary bot message** using either its Telegram **Message Link** (`Copy Message Link`) or numeric **Message ID** (paste plain text from `Copy Text`, or pass it as the second argument):
+
+```bash
+./deploy/unspoiler.sh "https://t.me/c/<internal_chat_id>/<thread_id>/<message_id>"
+# or with a bare message ID (uses TELEGRAM_CHANNEL_ID or --chat-id):
+./deploy/unspoiler.sh --chat-id -1001234567890 420 "Plain replacement text"
+```
 
 ### Switch between Test (`"Day Test"`) and Prod (`"Day"`)
 

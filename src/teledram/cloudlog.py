@@ -81,8 +81,9 @@ def _extract_previous_log_record(
     *,
     target_date: date,
     log_thread_id: int | None,
+    exact_date: bool = False,
 ) -> PreviousLogRecord | None:
-    """Return the most recent log entry from an earlier December day in the same year."""
+    """Return the most recent matching December log entry (earlier day or exact day)."""
     for entry in entries:
         payload = entry.get("jsonPayload")
         if not isinstance(payload, dict):
@@ -106,7 +107,12 @@ def _extract_previous_log_record(
             continue
 
         year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
-        if year != target_date.year or month != 12 or not (1 <= day < target_date.day):
+        if year != target_date.year or month != 12:
+            continue
+        if exact_date:
+            if day != target_date.day:
+                continue
+        elif not (1 <= day < target_date.day):
             continue
 
         return PreviousLogRecord(
@@ -123,8 +129,9 @@ def _extract_previous_main_messages_record(
     *,
     target_date: date,
     thread_id: int | None,
+    exact_date: bool = False,
 ) -> PreviousMainMessagesRecord | None:
-    """Return the most recent earlier December day's main-topic spoilered message IDs."""
+    """Return the most recent matching December day's main-topic spoilered message IDs."""
     chosen_date: date | None = None
     selection_msg_id: int | None = None
     tasting_notes_msg_id: int | None = None
@@ -150,7 +157,12 @@ def _extract_previous_main_messages_record(
             continue
 
         year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
-        if year != target_date.year or month != 12 or not (1 <= day < target_date.day):
+        if year != target_date.year or month != 12:
+            continue
+        if exact_date:
+            if day != target_date.day:
+                continue
+        elif not (1 <= day < target_date.day):
             continue
         entry_date = date(year, month, day)
 
@@ -282,21 +294,18 @@ def _query_cloud_log_entries(
             client.close()
 
 
-def find_previous_log_message(
+def _find_log_message(
     *,
     project_id: str | None,
     env: str,
     target_date: date,
     log_channel_id: str,
     log_thread_id: int | None,
+    exact_date: bool,
     http_client: httpx.Client | None = None,
     access_token: str | None = None,
     max_attempts: int = 3,
 ) -> PreviousLogRecord | None:
-    """Query Cloud Logging for the most recent earlier December log message ID."""
-    if target_date.day <= 1:
-        return None
-
     filter_parts = [
         'resource.type="cloud_run_job"',
         f'jsonPayload.message="{_escape_filter_value(POSTED_LOG_EVENT_MESSAGE)}"',
@@ -304,6 +313,8 @@ def find_previous_log_message(
         f'jsonPayload.log_channel_id="{_escape_filter_value(log_channel_id)}"',
         f'timestamp>="{target_date.year:04d}-11-01T00:00:00Z"',
     ]
+    if exact_date:
+        filter_parts.append(f'jsonPayload.target_date="{target_date.isoformat()}"')
     if log_thread_id is not None:
         filter_parts.append(f"jsonPayload.log_thread_id={log_thread_id}")
 
@@ -318,6 +329,102 @@ def find_previous_log_message(
         raw_entries,
         target_date=target_date,
         log_thread_id=log_thread_id,
+        exact_date=exact_date,
+    )
+
+
+def find_previous_log_message(
+    *,
+    project_id: str | None,
+    env: str,
+    target_date: date,
+    log_channel_id: str,
+    log_thread_id: int | None,
+    http_client: httpx.Client | None = None,
+    access_token: str | None = None,
+    max_attempts: int = 3,
+) -> PreviousLogRecord | None:
+    """Query Cloud Logging for the most recent earlier December log message ID."""
+    if target_date.day <= 1:
+        return None
+    return _find_log_message(
+        project_id=project_id,
+        env=env,
+        target_date=target_date,
+        log_channel_id=log_channel_id,
+        log_thread_id=log_thread_id,
+        exact_date=False,
+        http_client=http_client,
+        access_token=access_token,
+        max_attempts=max_attempts,
+    )
+
+
+def find_log_message_for_date(
+    *,
+    project_id: str | None,
+    env: str,
+    target_date: date,
+    log_channel_id: str,
+    log_thread_id: int | None,
+    http_client: httpx.Client | None = None,
+    access_token: str | None = None,
+    max_attempts: int = 3,
+) -> PreviousLogRecord | None:
+    """Query Cloud Logging for the log message ID posted on an exact December date."""
+    return _find_log_message(
+        project_id=project_id,
+        env=env,
+        target_date=target_date,
+        log_channel_id=log_channel_id,
+        log_thread_id=log_thread_id,
+        exact_date=True,
+        http_client=http_client,
+        access_token=access_token,
+        max_attempts=max_attempts,
+    )
+
+
+def _find_main_messages(
+    *,
+    project_id: str | None,
+    env: str,
+    target_date: date,
+    channel_id: str,
+    thread_id: int | None,
+    exact_date: bool,
+    http_client: httpx.Client | None = None,
+    access_token: str | None = None,
+    max_attempts: int = 3,
+) -> PreviousMainMessagesRecord | None:
+    msg_filter = (
+        f'(jsonPayload.message="{_escape_filter_value(POSTED_SELECTION_EVENT_MESSAGE)}" '
+        f'OR jsonPayload.message="{_escape_filter_value(POSTED_TASTING_NOTES_EVENT_MESSAGE)}")'
+    )
+    filter_parts = [
+        'resource.type="cloud_run_job"',
+        msg_filter,
+        f'jsonPayload.env="{_escape_filter_value(env)}"',
+        f'jsonPayload.channel_id="{_escape_filter_value(channel_id)}"',
+        f'timestamp>="{target_date.year:04d}-11-01T00:00:00Z"',
+    ]
+    if exact_date:
+        filter_parts.append(f'jsonPayload.target_date="{target_date.isoformat()}"')
+    if thread_id is not None:
+        filter_parts.append(f"jsonPayload.thread_id={thread_id}")
+
+    raw_entries = _query_cloud_log_entries(
+        project_id=project_id,
+        filter_expr=" AND ".join(filter_parts),
+        http_client=http_client,
+        access_token=access_token,
+        max_attempts=max_attempts,
+    )
+    return _extract_previous_main_messages_record(
+        raw_entries,
+        target_date=target_date,
+        thread_id=thread_id,
+        exact_date=exact_date,
     )
 
 
@@ -335,30 +442,39 @@ def find_previous_main_messages(
     """Query Cloud Logging for the most recent earlier December day's main-topic message IDs."""
     if target_date.day <= 1:
         return None
-
-    msg_filter = (
-        f'(jsonPayload.message="{_escape_filter_value(POSTED_SELECTION_EVENT_MESSAGE)}" '
-        f'OR jsonPayload.message="{_escape_filter_value(POSTED_TASTING_NOTES_EVENT_MESSAGE)}")'
-    )
-    filter_parts = [
-        'resource.type="cloud_run_job"',
-        msg_filter,
-        f'jsonPayload.env="{_escape_filter_value(env)}"',
-        f'jsonPayload.channel_id="{_escape_filter_value(channel_id)}"',
-        f'timestamp>="{target_date.year:04d}-11-01T00:00:00Z"',
-    ]
-    if thread_id is not None:
-        filter_parts.append(f"jsonPayload.thread_id={thread_id}")
-
-    raw_entries = _query_cloud_log_entries(
+    return _find_main_messages(
         project_id=project_id,
-        filter_expr=" AND ".join(filter_parts),
+        env=env,
+        target_date=target_date,
+        channel_id=channel_id,
+        thread_id=thread_id,
+        exact_date=False,
         http_client=http_client,
         access_token=access_token,
         max_attempts=max_attempts,
     )
-    return _extract_previous_main_messages_record(
-        raw_entries,
+
+
+def find_main_messages_for_date(
+    *,
+    project_id: str | None,
+    env: str,
+    target_date: date,
+    channel_id: str,
+    thread_id: int | None,
+    http_client: httpx.Client | None = None,
+    access_token: str | None = None,
+    max_attempts: int = 3,
+) -> PreviousMainMessagesRecord | None:
+    """Query Cloud Logging for main-topic message IDs posted on an exact December date."""
+    return _find_main_messages(
+        project_id=project_id,
+        env=env,
         target_date=target_date,
+        channel_id=channel_id,
         thread_id=thread_id,
+        exact_date=True,
+        http_client=http_client,
+        access_token=access_token,
+        max_attempts=max_attempts,
     )

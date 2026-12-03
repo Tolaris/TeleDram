@@ -49,6 +49,7 @@ class Config:
     gcp_project_id: str | None = None
     fact_seed: str = DEFAULT_FACT_SEED
     test_date: date | None = None
+    unspoiler_day: date | None = None
     dry_run: bool = False
     all_days: bool = False
 
@@ -88,11 +89,16 @@ def parse_env_mode(raw: str | None) -> EnvMode:
     raise ConfigError(f"TELEDRAM_ENV must be 'test' or 'prod', got {raw!r}")
 
 
-def parse_test_date(raw: str, default_year: int) -> date:
-    """Parse a flexible December test date such as '12 Dec', 'Dec 12', '2026-12-12', or '12'."""
+def _parse_december_date(
+    raw: str,
+    default_year: int,
+    *,
+    max_day: int,
+    label: str,
+) -> date:
     text = raw.strip()
     if not text:
-        raise ConfigError("Test date cannot be empty.")
+        raise ConfigError(f"{label} cannot be empty.")
 
     year = default_year
     month = 12
@@ -114,13 +120,13 @@ def parse_test_date(raw: str, default_year: int) -> date:
         day = int(match.group(3))
     else:
         raise ConfigError(
-            f"Unsupported test date format {raw!r}. "
+            f"Unsupported {label.lower()} format {raw!r}. "
             "Use formats like '12 Dec', 'Dec 12', '2026-12-12', or '12'."
         )
 
-    if month != 12 or not (1 <= day <= 25):
+    if month != 12 or not (1 <= day <= max_day):
         raise ConfigError(
-            f"Test date must be between December 1 and December 25, got {raw!r} "
+            f"{label} must be between December 1 and December {max_day}, got {raw!r} "
             f"(parsed as {year:04d}-{month:02d}-{day:02d})."
         )
 
@@ -128,6 +134,16 @@ def parse_test_date(raw: str, default_year: int) -> date:
         return date(year, month, day)
     except ValueError as exc:
         raise ConfigError(f"Invalid calendar date {raw!r}: {exc}") from exc
+
+
+def parse_test_date(raw: str, default_year: int) -> date:
+    """Parse a flexible December test date such as '12 Dec', 'Dec 12', '2026-12-12', or '12'."""
+    return _parse_december_date(raw, default_year, max_day=25, label="Test date")
+
+
+def parse_unspoiler_day(raw: str, default_year: int) -> date:
+    """Parse a December day (1-24) to un-spoiler, such as '1', '1 Dec', or '2026-12-01'."""
+    return _parse_december_date(raw, default_year, max_day=24, label="Unspoiler day")
 
 
 def load_config(
@@ -141,6 +157,7 @@ def load_config(
     log_channel_id_override: str | None = None,
     log_thread_id_override: str | None = None,
     test_date_override: str | None = None,
+    unspoiler_day_override: str | None = None,
     fact_seed_override: str | None = None,
     dry_run_override: bool | None = None,
     all_days: bool = False,
@@ -193,6 +210,21 @@ def load_config(
         if raw_test_date
         else None
     )
+
+    raw_unspoiler_day = (
+        unspoiler_day_override
+        if unspoiler_day_override is not None
+        else env_map.get("TELEDRAM_UNSPOILER_DAY", "")
+    ).strip()
+    unspoiler_day = (
+        parse_unspoiler_day(raw_unspoiler_day, default_year=london_now.year)
+        if raw_unspoiler_day
+        else None
+    )
+    if unspoiler_day is not None and all_days:
+        raise ConfigError("--unspoiler-day cannot be combined with --all-days.")
+    if unspoiler_day is not None and test_date is not None:
+        raise ConfigError("--unspoiler-day cannot be combined with --test-date.")
 
     bot_token = env_map.get("TELEGRAM_BOT_TOKEN", "").strip() or None
 
@@ -282,6 +314,7 @@ def load_config(
         gcp_project_id=gcp_project_id,
         fact_seed=fact_seed,
         test_date=test_date,
+        unspoiler_day=unspoiler_day,
         dry_run=dry_run,
         all_days=all_days,
     )

@@ -873,3 +873,130 @@ def test_run_skips_december_26_without_test_date() -> None:
     assert exit_code == 0
     assert sheet_called is False
     assert sent == []
+
+
+def test_run_unspoiler_day_1_edits_without_sending_new_messages() -> None:
+    from teledram.cloudlog import PreviousLogRecord, PreviousMainMessagesRecord
+
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        payload = json.loads(request.content.decode("utf-8"))
+        calls.append((method, payload))
+        if method == "editMessageText" and payload.get("message_id") == 105:
+            return httpx.Response(
+                400,
+                json={"ok": False, "description": "Bad Request: message is not modified"},
+            )
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 101}})
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=137,
+        log_channel_id="-100prod",
+        log_thread_id=372,
+        unspoiler_day=date(2026, 12, 1),
+    )
+    entries = {
+        1: DayEntry(
+            day=1,
+            show=True,
+            selection="Talisker 10",
+            person="Zoë",
+            tasting_notes="Colour: Gold.\nNose: Peat.",
+        ),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 28, 12, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: TelegramClient(
+            "123:token", http_client=httpx.Client(transport=httpx.MockTransport(handler))
+        ),
+        previous_main_finder=lambda cfg, tdate: PreviousMainMessagesRecord(
+            day=1,
+            target_date=date(2026, 12, 1),
+            selection_message_id=101,
+            tasting_notes_message_id=102,
+        ),
+        previous_log_finder=lambda cfg, tdate: PreviousLogRecord(
+            day=1,
+            target_date=date(2026, 12, 1),
+            message_id=105,
+        ),
+    )
+
+    assert exit_code == 0
+    assert [method for method, _ in calls] == [
+        "editMessageText",
+        "editMessageText",
+        "editMessageText",
+    ]
+    assert calls[0][1]["message_id"] == 101
+    assert calls[0][1]["text"] == "Selection for day 1: Talisker 10, by Zoë!"
+    assert calls[1][1]["message_id"] == 102
+    assert calls[1][1]["text"] == "Tasting notes:\nColour: Gold.\nNose: Peat."
+    assert calls[2][1]["message_id"] == 105
+    assert calls[2][1]["text"] == "Day 1: Talisker 10, by Zoë"
+
+
+def test_run_unspoiler_day_dry_run_previews_edits(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from teledram.cloudlog import PreviousLogRecord, PreviousMainMessagesRecord
+    from teledram.main import build_parser
+
+    parsed = build_parser().parse_args(["--unspoiler-day", "1", "--dry-run"])
+    assert parsed.unspoiler_day == "1"
+    assert parsed.dry_run is True
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token=None,
+        channel_id="-100prod",
+        thread_id=137,
+        log_channel_id="-100prod",
+        log_thread_id=372,
+        unspoiler_day=date(2026, 12, 1),
+        dry_run=True,
+    )
+    entries = {
+        1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 3, 12, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        previous_main_finder=lambda cfg, tdate: PreviousMainMessagesRecord(
+            day=1,
+            target_date=date(2026, 12, 1),
+            selection_message_id=101,
+        ),
+        previous_log_finder=lambda cfg, tdate: PreviousLogRecord(
+            day=1,
+            target_date=date(2026, 12, 1),
+            message_id=105,
+        ),
+    )
+
+    assert exit_code == 0
+    logged = json.loads(capsys.readouterr().out.strip())
+    assert logged["dry_run"] is True
+    assert logged["unspoiler_day"] == "2026-12-01"
+    assert logged["previous_main_day"] == 1
+    assert logged["previous_selection_message_id"] == 101
+    assert (
+        logged["previous_selection_unspoilered_text"]
+        == "Selection for day 1: Talisker 10, by Zoë!"
+    )
+    assert logged["previous_log_day"] == 1
+    assert logged["previous_log_message_id"] == 105

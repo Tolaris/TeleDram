@@ -15,6 +15,8 @@ from teledram.cloudlog import (
     CloudLogError,
     PreviousLogRecord,
     PreviousMainMessagesRecord,
+    find_log_message_for_date,
+    find_main_messages_for_date,
     find_previous_log_message,
     find_previous_main_messages,
 )
@@ -103,6 +105,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--unspoiler-day",
+        default=None,
+        help=(
+            "Remove spoiler tags from all messages posted for a specific December day (1-24) "
+            "without posting any new messages (e.g. '1', '1 Dec', or '2026-12-01')."
+        ),
+    )
+    parser.add_argument(
         "--fact-seed",
         default=None,
         help="Deterministic shuffle seed for whisky facts.",
@@ -140,9 +150,10 @@ def _resolve_previous_main_edits(
     is_test_mode: bool,
     entries: dict[int, DayEntry],
     previous_main_finder: Callable[[Config, date], PreviousMainMessagesRecord | None],
+    exact_day: bool = False,
 ) -> PreviousMainEdits | None:
-    """Find the previous day's main-topic message IDs and build their un-spoilered text."""
-    if config.channel_id is None or target_date.day <= 1:
+    """Find main-topic message IDs to un-spoiler and build their plain replacement text."""
+    if config.channel_id is None or (not exact_day and target_date.day <= 1):
         return None
 
     try:
@@ -252,9 +263,10 @@ def _resolve_previous_log_edit(
     is_test_mode: bool,
     entries: dict[int, DayEntry],
     previous_log_finder: Callable[[Config, date], PreviousLogRecord | None],
+    exact_day: bool = False,
 ) -> tuple[PreviousLogRecord, str] | None:
-    """Find the previous day's log message ID and build its un-spoilered text, or None to skip."""
-    if config.log_channel_id is None or target_date.day <= 1:
+    """Find the log message ID to un-spoiler and build its un-spoilered text, or None to skip."""
+    if config.log_channel_id is None or (not exact_day and target_date.day <= 1):
         return None
 
     try:
@@ -316,8 +328,9 @@ def _apply_previous_main_unspoilers(
     is_test_mode: bool,
     entries: dict[int, DayEntry],
     previous_main_finder: Callable[[Config, date], PreviousMainMessagesRecord | None],
+    exact_day: bool = False,
 ) -> None:
-    """Edit the previous day's main-topic spoilered messages to remove their spoilers."""
+    """Edit main-topic spoilered messages to remove their spoilers."""
     if config.channel_id is None:
         return
 
@@ -327,6 +340,7 @@ def _apply_previous_main_unspoilers(
         is_test_mode=is_test_mode,
         entries=entries,
         previous_main_finder=previous_main_finder,
+        exact_day=exact_day,
     )
     if prev_edits is None:
         return
@@ -423,8 +437,9 @@ def _apply_previous_log_unspoiler(
     is_test_mode: bool,
     entries: dict[int, DayEntry],
     previous_log_finder: Callable[[Config, date], PreviousLogRecord | None],
+    exact_day: bool = False,
 ) -> None:
-    """Edit the previous day's compact log message to remove its spoiler."""
+    """Edit the compact log message to remove its spoiler."""
     if config.log_channel_id is None:
         return
 
@@ -434,6 +449,7 @@ def _apply_previous_log_unspoiler(
         is_test_mode=is_test_mode,
         entries=entries,
         previous_log_finder=previous_log_finder,
+        exact_day=exact_day,
     )
     if prev_edit is None:
         return
@@ -527,6 +543,93 @@ def run(
             thread_id=cfg.thread_id,
         )
     )
+
+    if config.unspoiler_day is not None:
+        target_date = config.unspoiler_day
+        find_exact_log_fn = previous_log_finder or (
+            lambda cfg, tdate: find_log_message_for_date(
+                project_id=cfg.gcp_project_id,
+                env=cfg.env,
+                target_date=tdate,
+                log_channel_id=cfg.log_channel_id or "",
+                log_thread_id=cfg.log_thread_id,
+            )
+        )
+        find_exact_main_fn = previous_main_finder or (
+            lambda cfg, tdate: find_main_messages_for_date(
+                project_id=cfg.gcp_project_id,
+                env=cfg.env,
+                target_date=tdate,
+                channel_id=cfg.channel_id or "",
+                thread_id=cfg.thread_id,
+            )
+        )
+        entries = fetch_fn(config.sheet_id, config.sheet_tab)
+        log_enabled = config.log_channel_id is not None or config.log_thread_id is not None
+
+        if config.dry_run:
+            dry_run_fields: dict[str, object] = {
+                "env": config.env,
+                "tab": config.sheet_tab,
+                "target_date": target_date.isoformat(),
+                "unspoiler_day": target_date.isoformat(),
+                "dry_run": True,
+                "channel_id": config.channel_id,
+                "thread_id": config.thread_id,
+            }
+            main_edits = _resolve_previous_main_edits(
+                config=config,
+                target_date=target_date,
+                is_test_mode=False,
+                entries=entries,
+                previous_main_finder=find_exact_main_fn,
+                exact_day=True,
+            )
+            _add_previous_main_edits_to_dry_run(dry_run_fields, main_edits)
+            if log_enabled:
+                dry_run_fields["log_channel_id"] = config.log_channel_id
+                dry_run_fields["log_thread_id"] = config.log_thread_id
+                log_edit = _resolve_previous_log_edit(
+                    config=config,
+                    target_date=target_date,
+                    is_test_mode=False,
+                    entries=entries,
+                    previous_log_finder=find_exact_log_fn,
+                    exact_day=True,
+                )
+                if log_edit is not None:
+                    log_record, unspoilered_text = log_edit
+                    dry_run_fields["previous_log_day"] = log_record.day
+                    dry_run_fields["previous_log_message_id"] = log_record.message_id
+                    dry_run_fields["previous_log_unspoilered_text"] = unspoilered_text
+            log_event("INFO", "Dry run complete (no messages sent to Telegram).", **dry_run_fields)
+            return 0
+
+        assert config.bot_token is not None
+        assert config.channel_id is not None
+
+        client_factory = telegram_client_factory or (lambda token: TelegramClient(token))
+        with client_factory(config.bot_token) as telegram:
+            _apply_previous_main_unspoilers(
+                telegram=telegram,
+                config=config,
+                target_date=target_date,
+                is_test_mode=False,
+                entries=entries,
+                previous_main_finder=find_exact_main_fn,
+                exact_day=True,
+            )
+            if log_enabled and config.log_channel_id is not None:
+                _apply_previous_log_unspoiler(
+                    telegram=telegram,
+                    config=config,
+                    target_date=target_date,
+                    is_test_mode=False,
+                    entries=entries,
+                    previous_log_finder=find_exact_log_fn,
+                    exact_day=True,
+                )
+        return 0
 
     if config.all_days:
         entries = fetch_fn(config.sheet_id, config.sheet_tab)
@@ -876,6 +979,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             log_channel_id_override=args.log_channel_id,
             log_thread_id_override=args.log_thread_id,
             test_date_override=args.test_date,
+            unspoiler_day_override=args.unspoiler_day,
             fact_seed_override=args.fact_seed,
             dry_run_override=True if args.dry_run else None,
             all_days=args.all_days,
