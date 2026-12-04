@@ -58,7 +58,7 @@ def test_run_posts_selection_and_fact_on_december_day() -> None:
         == "Selection for day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>!"
     )
     assert "parse_mode" not in sent[1]
-    assert sent[1]["text"] == select_fact(2026, 1).text
+    assert sent[1]["text"] == f"Fun fact: {select_fact(2026, 1).text}"
 
 
 def test_run_skips_when_show_gate_is_false() -> None:
@@ -151,7 +151,7 @@ def test_run_test_mode_posts_simulated_dec_12_on_nov_29() -> None:
         sent[0]["text"]
         == "Selection for day 12: <tg-spoiler>Test Whiskey Day 12, by Mango</tg-spoiler>!"
     )
-    assert sent[1]["text"] == select_fact(2026, 12).text
+    assert sent[1]["text"] == f"Fun fact: {select_fact(2026, 12).text}"
 
 
 def test_run_dry_run_does_not_call_telegram(capsys: pytest.CaptureFixture[str]) -> None:
@@ -179,6 +179,7 @@ def test_run_dry_run_does_not_call_telegram(capsys: pytest.CaptureFixture[str]) 
     assert logged["dry_run"] is True
     assert logged["test_mode"] is True
     assert "<tg-spoiler>Test Whiskey Day 1, by Zoë</tg-spoiler>" in logged["message_1_html"]
+    assert logged["message_2_fact"] == f"Fun fact: {select_fact(2026, 1).text}"
 
 
 def test_main_redacts_bot_token_on_unexpected_exception(
@@ -534,7 +535,7 @@ def test_run_posts_tasting_notes_as_second_message_in_non_log_channel() -> None:
     # 3. Fact in main topic
     assert sent[2]["message_thread_id"] == 100
     assert "parse_mode" not in sent[2]
-    assert sent[2]["text"] == select_fact(2026, 1).text
+    assert sent[2]["text"] == f"Fun fact: {select_fact(2026, 1).text}"
     # 4. Compact log in log topic (no tasting notes)
     assert sent[3]["message_thread_id"] == 300
     assert sent[3]["text"] == "Day 1: <tg-spoiler>Talisker 10, by Zoë</tg-spoiler>"
@@ -627,7 +628,7 @@ def test_run_unspoilers_all_previous_day_messages_on_day_3() -> None:
     assert calls[3][1]["text"] == (
         "Tasting notes:\n<tg-spoiler>Colour: Copper.\nNose: Sherry.</tg-spoiler>"
     )
-    assert calls[4][1]["text"] == select_fact(2026, 3).text
+    assert calls[4][1]["text"] == f"Fun fact: {select_fact(2026, 3).text}"
     assert calls[5][1] == {
         "chat_id": "-100prod",
         "message_id": 204,

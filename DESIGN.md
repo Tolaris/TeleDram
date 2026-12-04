@@ -124,7 +124,7 @@ sequenceDiagram
    ```
 
 3. **Message 3 — Whisky Fact (plain text):**
-   Sent immediately after Tasting Notes (or Message 1 if no tasting notes are present) to the same `chat_id` (and `message_thread_id` if configured), with `link_preview_options={"is_disabled": True}`.
+   Sent immediately after Tasting Notes (or Message 1 if no tasting notes are present) to the same `chat_id` (and `message_thread_id` if configured), formatted as `Fun fact: {fact_text}` with `link_preview_options={"is_disabled": True}`.
 
 4. **Previous-Day Un-spoilering (All Spoilered Messages) & Compact Daily Log (`parse_mode="HTML"`):**
    On days 2–25, TeleDram queries Google Cloud Logging (`entries:list`, via `roles/logging.viewer`) for the most recent earlier December day's spoilered message IDs — both in the main topic (`Posted whisky selection message.` and optional `Posted whisky tasting notes message.`) and, when configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), in the log topic (`Posted whisky log message.`). It edits each found message via Telegram `editMessageText` to remove its spoiler tag:

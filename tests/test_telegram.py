@@ -11,6 +11,7 @@ from teledram.telegram import (
     CHRISTMAS_FAREWELL_MESSAGE,
     TelegramAPIError,
     TelegramClient,
+    format_fact_message,
     format_log_message,
     format_selection_message,
     format_tasting_notes_message,
@@ -161,6 +162,11 @@ def test_format_unspoilered_selection_message() -> None:
 def test_format_unspoilered_tasting_notes_message() -> None:
     msg = format_unspoilered_tasting_notes_message("Colour: Gold & amber.\r\nNose: Smoke <peat>.")
     assert msg == "Tasting notes:\nColour: Gold & amber.\nNose: Smoke <peat>."
+
+
+def test_format_fact_message() -> None:
+    msg = format_fact_message("  The Scottish Parliament first taxed whisky in 1644.  ")
+    assert msg == "Fun fact: The Scottish Parliament first taxed whisky in 1644."
 
 
 def test_christmas_farewell_message_text() -> None:

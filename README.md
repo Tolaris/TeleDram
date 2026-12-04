@@ -11,7 +11,8 @@ Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleD
 4. If `Tasting Notes` is populated for that day, sends a second message in the same chat/Topic with spoiler tags:
    > Tasting notes:  
    > ||$TASTING_NOTES||
-5. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required).
+5. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required):
+   > Fun fact: $FACT
 6. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default):
    > Day 1: ||$SELECTION, by $PERSON|| → edited the next day to `Day 1: $SELECTION, by $PERSON`
 

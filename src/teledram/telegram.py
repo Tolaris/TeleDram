@@ -66,6 +66,11 @@ def format_unspoilered_log_message(day: int, selection: str, person: str) -> str
     return f"Day {day}: {selection.strip()}, by {person.strip()}"
 
 
+def format_fact_message(fact_text: str) -> str:
+    """Format the daily whisky fact message (`Fun fact: $FACT`)."""
+    return f"Fun fact: {fact_text.strip()}"
+
+
 class TelegramClient:
     """Minimal outbound-only client for the Telegram Bot HTTP API."""
 

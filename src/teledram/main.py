@@ -27,6 +27,7 @@ from teledram.telegram import (
     CHRISTMAS_FAREWELL_MESSAGE,
     TelegramAPIError,
     TelegramClient,
+    format_fact_message,
     format_log_message,
     format_selection_message,
     format_tasting_notes_message,
@@ -637,6 +638,7 @@ def run(
         for day in range(1, 25):
             entry = entries.get(day)
             fact = select_fact(year=preview_year, day=day, seed=config.fact_seed)
+            fact_message = format_fact_message(fact.text)
             if entry is None:
                 log_event(
                     "WARNING",
@@ -645,7 +647,7 @@ def run(
                     tab=config.sheet_tab,
                     date=f"{preview_year:04d}-12-{day:02d}",
                     fact_index=fact.index,
-                    fact=fact.text,
+                    fact=fact_message,
                 )
                 continue
             if not entry.show:
@@ -666,7 +668,7 @@ def run(
                 "tab": config.sheet_tab,
                 "date": f"{preview_year:04d}-12-{day:02d}",
                 "message_1_html": reveal_msg,
-                "message_2_fact": fact.text,
+                "message_2_fact": fact_message,
                 "fact_index": fact.index,
             }
             if entry.tasting_notes:
@@ -802,6 +804,7 @@ def run(
         format_tasting_notes_message(entry.tasting_notes) if entry.tasting_notes else None
     )
     fact = select_fact(year=target_date.year, day=target_date.day, seed=config.fact_seed)
+    fact_message = format_fact_message(fact.text)
     log_html = (
         format_log_message(target_date.day, entry.selection, entry.person)
         if log_enabled
@@ -818,7 +821,7 @@ def run(
             "channel_id": config.channel_id,
             "thread_id": config.thread_id,
             "message_1_html": reveal_html,
-            "message_2_fact": fact.text,
+            "message_2_fact": fact_message,
             "fact_index": fact.index,
         }
         if tasting_notes_html is not None:
@@ -905,7 +908,7 @@ def run(
 
         msg2_id = telegram.send_message(
             config.channel_id,
-            fact.text,
+            fact_message,
             message_thread_id=config.thread_id,
         )
         log_event(
