@@ -302,6 +302,7 @@ def test_run_unspoilers_previous_day_log_before_posting_today() -> None:
         thread_id=100,
         log_channel_id="-100prod",
         log_thread_id=300,
+        remove_spoilers=True,
     )
     entries = {
         1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
@@ -362,6 +363,7 @@ def test_run_skips_unspoiler_when_previous_log_not_found_and_still_posts_today()
         thread_id=100,
         log_channel_id="-100prod",
         log_thread_id=300,
+        remove_spoilers=True,
     )
     entries = {
         2: DayEntry(day=2, show=True, selection="Ardbeg Uigeadail", person="Mango"),
@@ -407,6 +409,7 @@ def test_run_continues_posting_today_if_unspoiler_edit_fails() -> None:
         thread_id=100,
         log_channel_id="-100prod",
         log_thread_id=300,
+        remove_spoilers=True,
     )
     entries = {
         1: DayEntry(day=1, show=True, selection="Talisker 10", person="Zoë"),
@@ -445,6 +448,7 @@ def test_run_dry_run_previews_previous_day_unspoiler(
         log_channel_id="-100prod",
         log_thread_id=300,
         test_date=date(2026, 12, 2),
+        remove_spoilers=True,
         dry_run=True,
     )
     entries = {
@@ -562,6 +566,7 @@ def test_run_unspoilers_all_previous_day_messages_on_day_3() -> None:
         thread_id=100,
         log_channel_id="-100prod",
         log_thread_id=300,
+        remove_spoilers=True,
     )
     entries = {
         2: DayEntry(
@@ -661,6 +666,7 @@ def test_run_continues_unspoilering_tasting_notes_and_posting_if_selection_edit_
         bot_token="123:token",
         channel_id="-100test",
         thread_id=200,
+        remove_spoilers=True,
     )
     entries = {
         2: DayEntry(
@@ -720,6 +726,7 @@ def test_run_christmas_day_unspoilers_day_24_and_posts_farewell() -> None:
         thread_id=100,
         log_channel_id="-100prod",
         log_thread_id=300,
+        remove_spoilers=True,
     )
     # Note: no Day 25 row in sheet — only Day 24 is needed for un-spoilering
     entries = {
@@ -804,6 +811,7 @@ def test_run_christmas_day_dry_run_previews_unspoilers_and_farewell(
         log_channel_id="-100prod",
         log_thread_id=300,
         test_date=date(2026, 12, 25),
+        remove_spoilers=True,
         dry_run=True,
     )
     entries = {
@@ -1003,3 +1011,122 @@ def test_run_unspoiler_day_dry_run_previews_edits(
     )
     assert logged["previous_log_day"] == 1
     assert logged["previous_log_message_id"] == 105
+
+
+def test_run_leaves_previous_spoilers_when_remove_spoilers_is_false() -> None:
+    from teledram.main import build_parser
+
+    assert build_parser().parse_args([]).remove_spoilers is None
+    assert build_parser().parse_args(["--remove-spoilers"]).remove_spoilers is True
+    assert build_parser().parse_args(["--no-remove-spoilers"]).remove_spoilers is False
+
+    calls: list[tuple[str, dict[str, object]]] = []
+    finder_called = False
+    counter = {"id": 300}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        calls.append((method, json.loads(request.content.decode("utf-8"))))
+        counter["id"] += 1
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": counter["id"]}})
+
+    def fail_if_called(cfg: Config, tdate: date) -> None:
+        nonlocal finder_called
+        finder_called = True
+        return None
+
+    # remove_spoilers defaults to False
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+    )
+    assert config.remove_spoilers is False
+
+    entries = {
+        2: DayEntry(day=2, show=True, selection="Lagavulin 16", person="Zoë"),
+        3: DayEntry(
+            day=3,
+            show=True,
+            selection="Springbank 15",
+            person="Mango",
+            tasting_notes="Colour: Copper.",
+        ),
+    }
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 3, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=lambda sid, tab: entries,
+        telegram_client_factory=lambda _: TelegramClient(
+            "123:token", http_client=httpx.Client(transport=httpx.MockTransport(handler))
+        ),
+        previous_main_finder=fail_if_called,
+        previous_log_finder=fail_if_called,
+    )
+
+    assert exit_code == 0
+    assert finder_called is False
+    assert [method for method, _ in calls] == [
+        "sendMessage",  # Day 3 reveal
+        "sendMessage",  # Day 3 tasting notes
+        "sendMessage",  # Day 3 fact
+        "sendMessage",  # Day 3 log
+    ]
+
+
+def test_run_christmas_day_leaves_day_24_spoilers_when_remove_spoilers_is_false() -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+    sheet_called = False
+    finder_called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        calls.append((method, json.loads(request.content.decode("utf-8"))))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 2501}})
+
+    def fake_fetch(sid: str, tab: str) -> dict[int, DayEntry]:
+        nonlocal sheet_called
+        sheet_called = True
+        return {}
+
+    def fail_if_called(cfg: Config, tdate: date) -> None:
+        nonlocal finder_called
+        finder_called = True
+        return None
+
+    config = Config(
+        env="prod",
+        sheet_id="sheet-id",
+        sheet_tab="Day",
+        bot_token="123:token",
+        channel_id="-100prod",
+        thread_id=100,
+        log_channel_id="-100prod",
+        log_thread_id=300,
+    )
+    assert config.remove_spoilers is False
+
+    exit_code = run(
+        config,
+        now=datetime(2026, 12, 25, 21, 0, tzinfo=LONDON_TZ),
+        sheet_fetcher=fake_fetch,
+        telegram_client_factory=lambda _: TelegramClient(
+            "123:token", http_client=httpx.Client(transport=httpx.MockTransport(handler))
+        ),
+        previous_main_finder=fail_if_called,
+        previous_log_finder=fail_if_called,
+    )
+
+    from teledram.telegram import CHRISTMAS_FAREWELL_MESSAGE
+
+    assert exit_code == 0
+    assert sheet_called is False
+    assert finder_called is False
+    assert [method for method, _ in calls] == ["sendMessage"]
+    assert calls[0][1]["text"] == CHRISTMAS_FAREWELL_MESSAGE

@@ -126,20 +126,20 @@ sequenceDiagram
 3. **Message 3 — Whisky Fact (plain text):**
    Sent immediately after Tasting Notes (or Message 1 if no tasting notes are present) to the same `chat_id` (and `message_thread_id` if configured), formatted as `Fun fact: {fact_text}` with `link_preview_options={"is_disabled": True}`.
 
-4. **Previous-Day Un-spoilering (All Spoilered Messages) & Compact Daily Log (`parse_mode="HTML"`):**
-   On days 2–25, TeleDram queries Google Cloud Logging (`entries:list`, via `roles/logging.viewer`) for the most recent earlier December day's spoilered message IDs — both in the main topic (`Posted whisky selection message.` and optional `Posted whisky tasting notes message.`) and, when configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), in the log topic (`Posted whisky log message.`). It edits each found message via Telegram `editMessageText` to remove its spoiler tag:
+4. **Previous-Day Un-spoilering (Optional, `TELEDRAM_REMOVE_SPOILERS`, default `false`) & Compact Daily Log (`parse_mode="HTML"`):**
+   When `TELEDRAM_REMOVE_SPOILERS=true` (or `--remove-spoilers`), on days 2–25 TeleDram queries Google Cloud Logging (`entries:list`, via `roles/logging.viewer`) for the most recent earlier December day's spoilered message IDs — both in the main topic (`Posted whisky selection message.` and optional `Posted whisky tasting notes message.`) and, when configured (`TELEGRAM_LOG_THREAD_ID` / `TELEGRAM_LOG_CHANNEL_ID` in `prod`, or `TELEGRAM_TEST_LOG_*` in `test`), in the log topic (`Posted whisky log message.`). It edits each found message via Telegram `editMessageText` to remove its spoiler tag:
    - Reveal: `Selection for day {prev_day}: {selection}, by {person}!`
    - Tasting notes (if posted): `Tasting notes:\n{tasting_notes}`
    - Compact log (if configured): `Day {prev_day}: {selection}, by {person}`
 
-   If no prior entry is found or an edit fails, it logs a clean skip/warning and continues. On days 1–24 when the log topic is configured, it then posts today's spoiler-protected log line:
+   When `TELEDRAM_REMOVE_SPOILERS=false` (default), previous spoilers are left untouched and Cloud Logging is not queried during posting runs. (Explicit manual `--unspoiler-day N` / `TELEDRAM_UNSPOILER_DAY=N` runs always perform their requested un-spoilering.) If no prior entry is found or an edit fails, it logs a clean skip/warning and continues. On days 1–24 when the log topic is configured, it then posts today's spoiler-protected log line:
    ```html
    Day {day}: <tg-spoiler>{html.escape(selection, quote=False)}, by {html.escape(person, quote=False)}</tg-spoiler>
    ```
    `test` runs are strictly isolated and never write to (or edit) production topics.
 
-5. **December 25 — Final Un-spoiler & Christmas Farewell:**
-   On December 25, TeleDram removes all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts the plain-text farewell to the main topic:
+5. **December 25 — Optional Final Un-spoiler & Christmas Farewell:**
+   On December 25, TeleDram removes all remaining spoilers from December 24's messages (if `TELEDRAM_REMOVE_SPOILERS=true`) and posts the plain-text farewell to the main topic:
    ```text
    Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, in fact. The last spoilers are lifted and the advent calendar is complete. Here's to guid company, fine whisky, and auld lang syne — see you next December!
    ```

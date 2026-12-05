@@ -50,6 +50,7 @@ class Config:
     fact_seed: str = DEFAULT_FACT_SEED
     test_date: date | None = None
     unspoiler_day: date | None = None
+    remove_spoilers: bool = False
     dry_run: bool = False
     all_days: bool = False
 
@@ -158,6 +159,7 @@ def load_config(
     log_thread_id_override: str | None = None,
     test_date_override: str | None = None,
     unspoiler_day_override: str | None = None,
+    remove_spoilers_override: bool | None = None,
     fact_seed_override: str | None = None,
     dry_run_override: bool | None = None,
     all_days: bool = False,
@@ -196,6 +198,11 @@ def load_config(
         dry_run_override
         if dry_run_override is not None
         else parse_bool(env_map.get("TELEDRAM_DRY_RUN"), default=False)
+    )
+    remove_spoilers = (
+        remove_spoilers_override
+        if remove_spoilers_override is not None
+        else parse_bool(env_map.get("TELEDRAM_REMOVE_SPOILERS"), default=False)
     )
     if all_days and not dry_run:
         raise ConfigError("--all-days can only be used together with --dry-run.")
@@ -315,6 +322,7 @@ def load_config(
         fact_seed=fact_seed,
         test_date=test_date,
         unspoiler_day=unspoiler_day,
+        remove_spoilers=remove_spoilers,
         dry_run=dry_run,
         all_days=all_days,
     )

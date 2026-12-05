@@ -290,3 +290,35 @@ def test_load_config_unspoiler_day_and_conflicts() -> None:
             all_days=True,
             now=now,
         )
+
+
+def test_load_config_remove_spoilers_defaults_false_and_overrides() -> None:
+    base_env = {
+        "GOOGLE_SHEET_ID": "sheet-abc",
+        "TELEGRAM_BOT_TOKEN": "123:secret",
+        "TELEGRAM_CHANNEL_ID": "-100group",
+    }
+
+    assert load_config(environ=base_env).remove_spoilers is False
+    assert (
+        load_config(environ={**base_env, "TELEDRAM_REMOVE_SPOILERS": "true"}).remove_spoilers
+        is True
+    )
+    assert (
+        load_config(environ={**base_env, "TELEDRAM_REMOVE_SPOILERS": "false"}).remove_spoilers
+        is False
+    )
+    assert (
+        load_config(
+            environ={**base_env, "TELEDRAM_REMOVE_SPOILERS": "true"},
+            remove_spoilers_override=False,
+        ).remove_spoilers
+        is False
+    )
+    assert (
+        load_config(
+            environ=base_env,
+            remove_spoilers_override=True,
+        ).remove_spoilers
+        is True
+    )

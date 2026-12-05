@@ -5,7 +5,7 @@ Deterministic December whisky advent bot for Telegram, deployed on **Google Clou
 Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleDram:
 
 1. Reads the day's whisky selection, selector, and optional tasting notes from a Google Sheet (respecting the `Show?` posting gate).
-2. Looks up the preceding day's spoilered messages in Cloud Logging and edits them to remove their spoiler tags (reveal, tasting notes, and compact log entry).
+2. When `TELEDRAM_REMOVE_SPOILERS=true` (default: `false`), looks up the preceding day's spoilered messages in Cloud Logging and edits them to remove their spoiler tags (reveal, tasting notes, and compact log entry). When `false`, previous spoilers are left untouched.
 3. Posts today's reveal message to a Telegram channel or supergroup (optionally a specific **Topic**) with spoiler tags:
    > Selection for day $NUMBER: ||$SELECTION, by $PERSON||!
 4. If `Tasting Notes` is populated for that day, sends a second message in the same chat/Topic with spoiler tags:
@@ -14,9 +14,9 @@ Each day from **December 1 through December 24 at 21:00 `Europe/London`**, TeleD
 5. Immediately follows with a deterministic, non-repeating whisky fact from [World Whisky Day's 100 Whisky Facts](https://www.worldwhiskyday.com/100-whisky-facts/) (fresh deterministic shuffle each December; zero database required):
    > Fun fact: $FACT
 6. Optionally posts a compact log line to a dedicated log channel or Topic (prod runs only by default):
-   > Day 1: ||$SELECTION, by $PERSON|| → edited the next day to `Day 1: $SELECTION, by $PERSON`
+   > Day 1: ||$SELECTION, by $PERSON|| *(edited the next day to `Day 1: $SELECTION, by $PERSON` when `TELEDRAM_REMOVE_SPOILERS=true`)*
 
-On **December 25 at 21:00 `Europe/London`**, TeleDram runs one final time to remove all remaining spoilers from December 24's messages (reveal, tasting notes, and compact log) and posts:
+On **December 25 at 21:00 `Europe/London`**, TeleDram runs one final time (removing December 24's remaining spoilers if `TELEDRAM_REMOVE_SPOILERS=true`) and posts:
 > Merry Christmas, friends! We've ta'en a cup o' kindness yet — twenty-four of them, in fact. The last spoilers are lifted and the advent calendar is complete. Here's to guid company, fine whisky, and auld lang syne — see you next December!
 
 No AI, no always-on server, no exported Google Service Account JSON keys, and no hardcoded spreadsheet IDs in the repository.

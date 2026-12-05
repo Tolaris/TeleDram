@@ -18,6 +18,7 @@
 #   TELEGRAM_TEST_LOG_CHANNEL_ID  Optional separate chat ID for compact test daily log
 #   TELEGRAM_TEST_LOG_THREAD_ID   Optional forum topic ID for compact test daily log
 #   TELEDRAM_ENV              Initial mode: "test" (default, reads "Day Test") or "prod" ("Day")
+#   TELEDRAM_REMOVE_SPOILERS  Remove previous day's spoilers when posting ("true"/"false", default: "false")
 #   FACT_SEED                 Deterministic shuffle seed (default: "teledram-v1")
 #   REGION                    GCP region (default: "europe-west2")
 #   JOB_NAME                  Cloud Run Job name (default: "teledram")
@@ -34,6 +35,7 @@ SCHEDULER_NAME="${SCHEDULER_NAME:-teledram-daily}"
 SECRET_NAME="${SECRET_NAME:-teledram-bot-token}"
 ROTATE_SECRET="${ROTATE_SECRET:-false}"
 TELEDRAM_ENV="${TELEDRAM_ENV:-test}"
+TELEDRAM_REMOVE_SPOILERS="${TELEDRAM_REMOVE_SPOILERS:-false}"
 FACT_SEED="${FACT_SEED:-teledram-v1}"
 
 RUNNER_SA_NAME="teledram-runner"
@@ -117,6 +119,7 @@ chmod 600 "${ENV_VARS_FILE}"
 {
   printf 'GCP_PROJECT_ID: %s\n' "$(yaml_quote "${PROJECT_ID}")"
   printf 'TELEDRAM_ENV: %s\n' "$(yaml_quote "${TELEDRAM_ENV}")"
+  printf 'TELEDRAM_REMOVE_SPOILERS: %s\n' "$(yaml_quote "${TELEDRAM_REMOVE_SPOILERS}")"
   printf 'GOOGLE_SHEET_ID: %s\n' "$(yaml_quote "${GOOGLE_SHEET_ID}")"
   printf 'TELEGRAM_CHANNEL_ID: %s\n' "$(yaml_quote "${TELEGRAM_CHANNEL_ID}")"
   printf 'FACT_SEED: %s\n' "$(yaml_quote "${FACT_SEED}")"

@@ -114,6 +114,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--remove-spoilers",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Remove the previous day's spoilers when posting "
+            "(overrides TELEDRAM_REMOVE_SPOILERS; default: false)."
+        ),
+    )
+    parser.add_argument(
         "--fact-seed",
         default=None,
         help="Deterministic shuffle seed for whisky facts.",
@@ -703,10 +712,10 @@ def run(
         )
         return 0
 
-    entries = fetch_fn(config.sheet_id, config.sheet_tab)
     log_enabled = config.log_channel_id is not None or config.log_thread_id is not None
 
     if target_date.day == 25:
+        entries = fetch_fn(config.sheet_id, config.sheet_tab) if config.remove_spoilers else {}
         if config.dry_run:
             dry_run_fields: dict[str, object] = {
                 "env": config.env,
@@ -714,33 +723,36 @@ def run(
                 "target_date": target_date.isoformat(),
                 "test_mode": is_test_mode,
                 "dry_run": True,
+                "remove_spoilers": config.remove_spoilers,
                 "channel_id": config.channel_id,
                 "thread_id": config.thread_id,
                 "christmas_message": CHRISTMAS_FAREWELL_MESSAGE,
             }
-            prev_main_edits = _resolve_previous_main_edits(
-                config=config,
-                target_date=target_date,
-                is_test_mode=is_test_mode,
-                entries=entries,
-                previous_main_finder=find_prev_main_fn,
-            )
-            _add_previous_main_edits_to_dry_run(dry_run_fields, prev_main_edits)
-            if log_enabled:
-                dry_run_fields["log_channel_id"] = config.log_channel_id
-                dry_run_fields["log_thread_id"] = config.log_thread_id
-                prev_log_edit = _resolve_previous_log_edit(
+            if config.remove_spoilers:
+                prev_main_edits = _resolve_previous_main_edits(
                     config=config,
                     target_date=target_date,
                     is_test_mode=is_test_mode,
                     entries=entries,
-                    previous_log_finder=find_prev_log_fn,
+                    previous_main_finder=find_prev_main_fn,
                 )
-                if prev_log_edit is not None:
-                    prev_record, unspoilered_text = prev_log_edit
-                    dry_run_fields["previous_log_day"] = prev_record.day
-                    dry_run_fields["previous_log_message_id"] = prev_record.message_id
-                    dry_run_fields["previous_log_unspoilered_text"] = unspoilered_text
+                _add_previous_main_edits_to_dry_run(dry_run_fields, prev_main_edits)
+            if log_enabled:
+                dry_run_fields["log_channel_id"] = config.log_channel_id
+                dry_run_fields["log_thread_id"] = config.log_thread_id
+                if config.remove_spoilers:
+                    prev_log_edit = _resolve_previous_log_edit(
+                        config=config,
+                        target_date=target_date,
+                        is_test_mode=is_test_mode,
+                        entries=entries,
+                        previous_log_finder=find_prev_log_fn,
+                    )
+                    if prev_log_edit is not None:
+                        prev_record, unspoilered_text = prev_log_edit
+                        dry_run_fields["previous_log_day"] = prev_record.day
+                        dry_run_fields["previous_log_message_id"] = prev_record.message_id
+                        dry_run_fields["previous_log_unspoilered_text"] = unspoilered_text
             log_event("INFO", "Dry run complete (no messages sent to Telegram).", **dry_run_fields)
             return 0
 
@@ -749,23 +761,24 @@ def run(
 
         client_factory = telegram_client_factory or (lambda token: TelegramClient(token))
         with client_factory(config.bot_token) as telegram:
-            _apply_previous_main_unspoilers(
-                telegram=telegram,
-                config=config,
-                target_date=target_date,
-                is_test_mode=is_test_mode,
-                entries=entries,
-                previous_main_finder=find_prev_main_fn,
-            )
-            if log_enabled and config.log_channel_id is not None:
-                _apply_previous_log_unspoiler(
+            if config.remove_spoilers:
+                _apply_previous_main_unspoilers(
                     telegram=telegram,
                     config=config,
                     target_date=target_date,
                     is_test_mode=is_test_mode,
                     entries=entries,
-                    previous_log_finder=find_prev_log_fn,
+                    previous_main_finder=find_prev_main_fn,
                 )
+                if log_enabled and config.log_channel_id is not None:
+                    _apply_previous_log_unspoiler(
+                        telegram=telegram,
+                        config=config,
+                        target_date=target_date,
+                        is_test_mode=is_test_mode,
+                        entries=entries,
+                        previous_log_finder=find_prev_log_fn,
+                    )
             christmas_msg_id = telegram.send_message(
                 config.channel_id,
                 CHRISTMAS_FAREWELL_MESSAGE,
@@ -784,6 +797,7 @@ def run(
             )
         return 0
 
+    entries = fetch_fn(config.sheet_id, config.sheet_tab)
     entry = get_entry_for_day(entries, target_date.day)
 
     if not entry.show:
@@ -818,6 +832,7 @@ def run(
             "target_date": target_date.isoformat(),
             "test_mode": is_test_mode,
             "dry_run": True,
+            "remove_spoilers": config.remove_spoilers,
             "channel_id": config.channel_id,
             "thread_id": config.thread_id,
             "message_1_html": reveal_html,
@@ -826,30 +841,32 @@ def run(
         }
         if tasting_notes_html is not None:
             dry_run_fields["tasting_notes_html"] = tasting_notes_html
-        prev_main_edits = _resolve_previous_main_edits(
-            config=config,
-            target_date=target_date,
-            is_test_mode=is_test_mode,
-            entries=entries,
-            previous_main_finder=find_prev_main_fn,
-        )
-        _add_previous_main_edits_to_dry_run(dry_run_fields, prev_main_edits)
-        if log_html is not None:
-            dry_run_fields["log_channel_id"] = config.log_channel_id
-            dry_run_fields["log_thread_id"] = config.log_thread_id
-            dry_run_fields["log_message_html"] = log_html
-            prev_edit = _resolve_previous_log_edit(
+        if config.remove_spoilers:
+            prev_main_edits = _resolve_previous_main_edits(
                 config=config,
                 target_date=target_date,
                 is_test_mode=is_test_mode,
                 entries=entries,
-                previous_log_finder=find_prev_log_fn,
+                previous_main_finder=find_prev_main_fn,
             )
-            if prev_edit is not None:
-                prev_record, unspoilered_text = prev_edit
-                dry_run_fields["previous_log_day"] = prev_record.day
-                dry_run_fields["previous_log_message_id"] = prev_record.message_id
-                dry_run_fields["previous_log_unspoilered_text"] = unspoilered_text
+            _add_previous_main_edits_to_dry_run(dry_run_fields, prev_main_edits)
+        if log_html is not None:
+            dry_run_fields["log_channel_id"] = config.log_channel_id
+            dry_run_fields["log_thread_id"] = config.log_thread_id
+            dry_run_fields["log_message_html"] = log_html
+            if config.remove_spoilers:
+                prev_edit = _resolve_previous_log_edit(
+                    config=config,
+                    target_date=target_date,
+                    is_test_mode=is_test_mode,
+                    entries=entries,
+                    previous_log_finder=find_prev_log_fn,
+                )
+                if prev_edit is not None:
+                    prev_record, unspoilered_text = prev_edit
+                    dry_run_fields["previous_log_day"] = prev_record.day
+                    dry_run_fields["previous_log_message_id"] = prev_record.message_id
+                    dry_run_fields["previous_log_unspoilered_text"] = unspoilered_text
         log_event("INFO", "Dry run complete (no messages sent to Telegram).", **dry_run_fields)
         return 0
 
@@ -858,14 +875,15 @@ def run(
 
     client_factory = telegram_client_factory or (lambda token: TelegramClient(token))
     with client_factory(config.bot_token) as telegram:
-        _apply_previous_main_unspoilers(
-            telegram=telegram,
-            config=config,
-            target_date=target_date,
-            is_test_mode=is_test_mode,
-            entries=entries,
-            previous_main_finder=find_prev_main_fn,
-        )
+        if config.remove_spoilers:
+            _apply_previous_main_unspoilers(
+                telegram=telegram,
+                config=config,
+                target_date=target_date,
+                is_test_mode=is_test_mode,
+                entries=entries,
+                previous_main_finder=find_prev_main_fn,
+            )
 
         msg1_id = telegram.send_message(
             config.channel_id,
@@ -927,14 +945,15 @@ def run(
         )
 
         if log_html is not None and config.log_channel_id is not None:
-            _apply_previous_log_unspoiler(
-                telegram=telegram,
-                config=config,
-                target_date=target_date,
-                is_test_mode=is_test_mode,
-                entries=entries,
-                previous_log_finder=find_prev_log_fn,
-            )
+            if config.remove_spoilers:
+                _apply_previous_log_unspoiler(
+                    telegram=telegram,
+                    config=config,
+                    target_date=target_date,
+                    is_test_mode=is_test_mode,
+                    entries=entries,
+                    previous_log_finder=find_prev_log_fn,
+                )
 
             log_msg_id = telegram.send_message(
                 config.log_channel_id,
@@ -983,6 +1002,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             log_thread_id_override=args.log_thread_id,
             test_date_override=args.test_date,
             unspoiler_day_override=args.unspoiler_day,
+            remove_spoilers_override=args.remove_spoilers,
             fact_seed_override=args.fact_seed,
             dry_run_override=True if args.dry_run else None,
             all_days=args.all_days,
