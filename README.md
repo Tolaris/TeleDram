@@ -83,6 +83,20 @@ In your Google Sheet, click **Share** and grant **Viewer** (read-only) access to
 teledram-runner@<PROJECT_ID>.iam.gserviceaccount.com
 ```
 
+### Automatic Deploys from GitHub Actions (Keyless WIF)
+
+Once initial provisioning with `./deploy/setup-gcp.sh` is complete, every push to `main` can automatically run `ruff` + `pytest`, build and push a new container image, and update the Cloud Run Job image via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) — without modifying your live environment variables or Secret Manager bindings, and with **zero exported GCP JSON keys**.
+
+Run the one-time Workload Identity Federation setup script locally (or in Cloud Shell):
+
+```bash
+chmod +x deploy/setup-github-deploy.sh
+set -a && source .env && set +a
+./deploy/setup-github-deploy.sh
+```
+
+This creates a least-privilege `teledram-deployer` service account restricted via OIDC to `Tolaris/TeleDram` on `main`, and configures the three GitHub Actions secrets (`GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT`, stored as Secrets so they are masked in public Actions logs). You can also trigger a manual deploy at any time via **Actions → Test & Deploy to Cloud Run → Run workflow** (or `gh workflow run deploy.yml`).
+
 ---
 
 ## 3. Test Mode, Dry Runs & Switching Between Test and Prod

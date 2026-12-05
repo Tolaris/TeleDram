@@ -14,3 +14,4 @@ __pycache__/
 credentials.json
 tests/
 deploy/
+.github/

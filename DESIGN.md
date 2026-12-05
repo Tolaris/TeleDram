@@ -163,15 +163,19 @@ sequenceDiagram
 
 ```text
 TeleDram/
-├── .dockerignore                  # Excludes .env, .git, tests, deploy, caches (keeps README.md & LICENSE for pip)
+├── .dockerignore                  # Excludes .env, .git, .github, tests, deploy, caches (keeps README.md & LICENSE for pip)
 ├── .env.example                   # Documented env var template (no real IDs or secrets)
+├── .github/
+│   └── workflows/
+│       └── deploy.yml             # CI (ruff + pytest) & keyless CD to Cloud Run Jobs via GCP WIF on main
 ├── .gitignore                     # Ignores .env*, key files, .venv, caches
 ├── Dockerfile                     # Non-root python:3.12-slim image; copies pyproject.toml, README.md, LICENSE, src/
 ├── LICENSE                        # GNU General Public License v3.0
 ├── README.md                      # Operator setup, Topics discovery, .env deploy, dry-run & local impersonation guide
 ├── pyproject.toml                 # Minimal deps (google-auth, httpx, requests), CLI entrypoint `teledram`, ruff/pytest config
 ├── deploy/
-│   └── setup-gcp.sh               # Idempotent GCP provisioning & deploy script (YAML env file, ROTATE_SECRET guard)
+│   ├── setup-gcp.sh               # Idempotent GCP provisioning & deploy script (YAML env file, ROTATE_SECRET guard)
+│   └── setup-github-deploy.sh     # One-time keyless GitHub Actions WIF & least-privilege deployer SA setup
 ├── src/
 │   └── teledram/
 │       ├── __init__.py
@@ -249,6 +253,8 @@ set -a && source .env && set +a
 
 > [!NOTE]
 > `deploy/setup-gcp.sh` deploys using `--env-vars-file` (replacing all non-secret env vars on the job with the values from your current environment). Keep `TELEDRAM_ENV=prod` in `.env` (or pass `TELEDRAM_ENV=prod ./deploy/setup-gcp.sh`) on subsequent redeploys once promoted to production.
+>
+> For ongoing code deployments, run `./deploy/setup-github-deploy.sh` once to configure **GCP Workload Identity Federation** (`teledram-deployer` with `roles/artifactregistry.writer` on `cloud-run-source-deploy`, `roles/run.developer` on the `teledram` job, and `roles/iam.serviceAccountUser` on `teledram-runner`, restricted to `Tolaris/TeleDram` on `refs/heads/main`). Thereafter, `.github/workflows/deploy.yml` runs `ruff` + `pytest` and executes `gcloud run jobs update teledram --image ...` on every push to `main` without altering live env vars or Secret Manager bindings.
 
 ### 6.3 Test Mode, Dry Runs, Promotion & Logs
 
